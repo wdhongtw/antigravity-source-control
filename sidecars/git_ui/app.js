@@ -19,8 +19,6 @@
     conversationId: '',
     projectId: '',
     projectName: '',
-    isForkedSession: false,
-    parentConversationId: '',
     uiAssetVersion: '',
     roots: [],
     selectedRootPath: '',
@@ -342,11 +340,6 @@
         if (isSelected) {
           rightBadges.push(
             '<span class="source-pill src-active">Active</span>'
-          );
-        }
-        if (r.inheritedFromFork) {
-          rightBadges.push(
-            '<span class="status-pill inherited" title="Inherited from parent conversation before session fork">Inherited</span>'
           );
         }
         if (!r.existsOnDisk) {
@@ -2177,8 +2170,6 @@
       state.roots = data.repositories || [];
       state.projectId = data.projectId || '';
       state.projectName = data.projectName || '';
-      state.isForkedSession = Boolean(data.isForkedSession);
-      state.parentConversationId = data.parentConversationId || '';
 
       if (state.roots.length === 0) {
         state.selectedRootPath = '';
@@ -3052,8 +3043,6 @@
       state.roots = rData.repositories || [];
       state.projectId = rData.projectId || '';
       state.projectName = rData.projectName || '';
-      state.isForkedSession = Boolean(rData.isForkedSession);
-      state.parentConversationId = rData.parentConversationId || '';
       state.selectedRootPath =
         boot.selectedRootPath || state.roots[0]?.path || '';
       state.diffMode = boot.diffMode || 'working';
@@ -3094,8 +3083,6 @@
         state.roots = rootsData.repositories || [];
         state.projectId = rootsData.projectId || '';
         state.projectName = rootsData.projectName || '';
-        state.isForkedSession = Boolean(rootsData.isForkedSession);
-        state.parentConversationId = rootsData.parentConversationId || '';
         if (diffData && !diffData.error && diffData.path) {
           state.selectedRootPath = diffData.path;
           state.diffMode = diffData.mode || dl.mode || 'working';

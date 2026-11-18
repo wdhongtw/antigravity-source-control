@@ -22,10 +22,7 @@ import {
   stageChanges,
   unstageChanges,
 } from '../../lib/git_service.mjs';
-import {
-  discoverRecentConversationId,
-  getSessionRepoState,
-} from '../../lib/session_repos.mjs';
+import { getSessionRepoState } from '../../lib/session_repos.mjs';
 import { HttpResponse, RawSidecarServer } from '../../lib/sidecar_http.mjs';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
@@ -76,8 +73,6 @@ async function buildRootsPayload(conversationId) {
     conversationId,
     projectId: sessionState.projectId,
     projectName: sessionState.projectName,
-    isForkedSession: sessionState.isForkedSession,
-    parentConversationId: sessionState.parentConversationId,
     repositories,
     uiAssetVersion: computeUiAssetVersion(),
     timestamp: Date.now(),
@@ -86,11 +81,7 @@ async function buildRootsPayload(conversationId) {
 
 async function buildInitialBootState(url) {
   const params = url?.searchParams;
-  const conversationId =
-    params?.get('conversationId') ||
-    app.config.conversationId ||
-    discoverRecentConversationId() ||
-    '';
+  const conversationId = String(params?.get('conversationId') || '').trim();
   const sessionState = await getSessionRepoState(conversationId);
   const rawRepos = sessionState.repositories || [];
   if (rawRepos.length === 0) {
@@ -99,8 +90,6 @@ async function buildInitialBootState(url) {
         conversationId,
         projectId: sessionState.projectId,
         projectName: sessionState.projectName,
-        isForkedSession: sessionState.isForkedSession,
-        parentConversationId: sessionState.parentConversationId,
         repositories: [],
         uiAssetVersion: computeUiAssetVersion(),
         timestamp: Date.now(),
@@ -128,7 +117,6 @@ async function buildInitialBootState(url) {
   const targetFile = (params?.get('file') || '').trim().replace(/^\/+/, '');
   const targetLines = params?.get('lines') || params?.get('line') || '';
 
-  // Run repository inspections and the target repository diff concurrently in one wave
   const [repositories, diffData] = await Promise.all([
     Promise.all(rawRepos.map((entry) => inspectGitRepository(entry))),
     matchedEntry?.existsOnDisk && matchedEntry?.isGitRepo
@@ -148,8 +136,6 @@ async function buildInitialBootState(url) {
     conversationId,
     projectId: sessionState.projectId,
     projectName: sessionState.projectName,
-    isForkedSession: sessionState.isForkedSession,
-    parentConversationId: sessionState.parentConversationId,
     repositories,
     uiAssetVersion: computeUiAssetVersion(),
     timestamp: Date.now(),
@@ -202,8 +188,7 @@ for (const [route, [file, contentType]] of Object.entries(STATIC_ASSETS)) {
 app.api(
   '/api/roots',
   async (data) => {
-    const conversationId =
-      data.conversationId || app.config.conversationId || '';
+    const conversationId = String(data.conversationId || '').trim();
     return await buildRootsPayload(conversationId);
   },
   'GET'
@@ -214,8 +199,7 @@ app.api(
   async (data) => {
     let targetPath = String(data.path || '').trim();
     if (!targetPath && data.repo) {
-      const conversationId =
-        data.conversationId || app.config.conversationId || '';
+      const conversationId = String(data.conversationId || '').trim();
       const sessionState = await getSessionRepoState(conversationId);
       targetPath = resolveRepositoryFromQuery(
         data.repo,
@@ -300,8 +284,7 @@ app.api(
 app.api(
   '/api/send-review',
   async (data) => {
-    const conversationId =
-      data.conversationId || app.config.conversationId || '';
+    const conversationId = String(data.conversationId || '').trim();
     const formatted = formatDiffReviewMessage({
       comments: Array.isArray(data.comments) ? data.comments : [],
       summaryNote: data.summaryNote || '',
@@ -339,27 +322,4 @@ for (const watched of [
   }).unref();
 }
 
-app.run().then(() => {
-  // Pre-warm trajectory, repository topology, and commit GPG caches across all tracked repos
-  setTimeout(async () => {
-    try {
-      const warmConvId =
-        app.config.conversationId || discoverRecentConversationId() || '';
-      if (!warmConvId) return;
-      const roots = await buildRootsPayload(warmConvId);
-      await Promise.all(
-        (roots.repositories || []).map((repo) =>
-          repo?.existsOnDisk && repo?.isGitRepo
-            ? getRepositoryDiff(repo.path, {
-                mode: 'working',
-                baseRef: repo.baseRef || '',
-                context: 3,
-              })
-            : null
-        )
-      );
-    } catch {
-      // Ignore pre-warm errors
-    }
-  }, 50).unref?.();
-});
+app.run();

@@ -6,10 +6,8 @@
  * for the active chat session's Source Control panel, and resolve or format
  * clickable logical diff anchors (`sidecar://source-control/git_ui/?...`).
  *
- * All session state is persisted natively inside the per-conversation
- * Trajectory (`CortexStepMcpTool` / `CORTEX_STEP_TYPE_GENERIC` steps) rather
- * than on the filesystem, so it is automatically inherited when a chat session
- * is forked in the client.
+ * Per-session registered repositories are persisted in
+ * `${PLUGIN_DATA}/sessions/<conversation_id>.json`.
  */
 
 import { getLogicalDiffContext } from '../lib/git_service.mjs';
@@ -20,14 +18,14 @@ import {
 
 const SERVER_INFO = {
   name: 'git',
-  version: '0.1.16',
+  version: '0.2.0',
 };
 
 const TOOLS = [
   {
     name: 'git_register',
     description:
-      'Register a Git repository or worktree directory in the current chat session Source Control panel. Tracked purely in per-session trajectory metadata and inherited across client-side session forks.',
+      'Register a Git repository or worktree directory in the current chat session Source Control panel. Tracked in per-session plugin state.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -75,7 +73,7 @@ const TOOLS = [
   {
     name: 'git_list',
     description:
-      'List all Git repositories and worktrees available in the active chat session Source Control panel, including session workspace repositories, project repositories, MCP-registered repositories/worktrees, and any inherited from a forked parent session.',
+      'List all Git repositories and worktrees available in the active chat session Source Control panel, including session workspace repositories, project repositories, and MCP-registered repositories/worktrees.',
     inputSchema: {
       type: 'object',
       properties: {},
@@ -160,11 +158,20 @@ export async function handleToolCall(params, options = {}) {
   const rawToolName = params?.name || '';
   const args = params?.arguments || {};
   const meta = params?._meta || {};
-  const conversationId =
-    meta['antigravity.google/conversation_id'] ||
-    args.conversation_id ||
-    process.env.ANTIGRAVITY_CONVERSATION_ID ||
-    '';
+  const conversationId = String(
+    meta['antigravity.google/conversation_id'] || ''
+  ).trim();
+  const metaWorkspacePaths = Array.isArray(
+    meta['antigravity.google/workspace_paths']
+  )
+    ? meta['antigravity.google/workspace_paths']
+    : [];
+  const stateOptions = {
+    ...options,
+    workspacePaths:
+      options.workspacePaths ||
+      (metaWorkspacePaths.length > 0 ? metaWorkspacePaths : undefined),
+  };
 
   const match =
     /(?:^|_)(git_(?:register|unregister|list|diff_context))$/.exec(
@@ -189,7 +196,7 @@ export async function handleToolCall(params, options = {}) {
     const state = await getSessionRepoState(
       conversationId,
       pendingAction,
-      options
+      stateOptions
     );
 
     const actionVerb =
@@ -211,14 +218,12 @@ export async function handleToolCall(params, options = {}) {
   }
 
   if (toolName === 'git_list') {
-    const state = await getSessionRepoState(conversationId, null, options);
+    const state = await getSessionRepoState(conversationId, null, stateOptions);
     const payload = {
       ok: true,
       conversationId,
       projectId: state.projectId,
       projectName: state.projectName,
-      isForkedSession: state.isForkedSession,
-      parentConversationId: state.parentConversationId,
       trackedCount: state.repositories.length,
       repositories: state.repositories,
     };
@@ -229,7 +234,7 @@ export async function handleToolCall(params, options = {}) {
   }
 
   if (toolName === 'git_diff_context') {
-    const state = await getSessionRepoState(conversationId, null, options);
+    const state = await getSessionRepoState(conversationId, null, stateOptions);
     const payload = await getLogicalDiffContext({
       ...args,
       trackedRepos: state.repositories,

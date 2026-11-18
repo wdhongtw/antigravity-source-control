@@ -5,6 +5,9 @@
       "args": [
         "${PLUGIN_ROOT}/mcp/git_mcp.mjs"
       ],
+      "env": {
+        "PLUGIN_DATA": "${PLUGIN_DATA}"
+      },
       "tools": {
         "git_register": {
           "eager": true

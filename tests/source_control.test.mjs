@@ -60,7 +60,7 @@ test('normalizeRepoPath normalizes file://, tilde, and trailing slashes', () => 
   assert.equal(normalizeRepoPath('/'), '/');
 });
 
-test('getSessionRepoState aggregates workspace, project, and MCP repositories with fork inheritance', async () => {
+test('getSessionRepoState aggregates workspace, project, and MCP repositories persisted in PLUGIN_DATA', async () => {
   const tempRoot = mkdtempSync(join(tmpdir(), 'sc-test-'));
   try {
     const wsRepo = join(tempRoot, 'ws-repo');
@@ -69,6 +69,7 @@ test('getSessionRepoState aggregates workspace, project, and MCP repositories wi
     const mcpRepo1 = join(tempRoot, 'mcp-one');
     const mcpRepo2 = join(tempRoot, 'mcp-two');
     const projectsDir = join(tempRoot, 'projects');
+    const pluginDataDir = join(tempRoot, 'plugin_data');
     const convId = 'conv-sc-12345';
 
     for (const d of [
@@ -78,6 +79,7 @@ test('getSessionRepoState aggregates workspace, project, and MCP repositories wi
       mcpRepo1,
       mcpRepo2,
       projectsDir,
+      pluginDataDir,
     ]) {
       mkdirSync(d, { recursive: true });
     }
@@ -111,58 +113,50 @@ test('getSessionRepoState aggregates workspace, project, and MCP repositories wi
       'utf-8'
     );
 
-    const trajectoryData = {
-      ok: true,
-      metadata: {
-        projectId: 'proj-git',
-        workspaceUris: [`file://${wsRepo}`, `file://${wsNonGit}`],
-      },
-      parentReferences: [
-        {
-          conversationId: 'parent-conv-777',
-          stepIndex: 0,
-        },
-      ],
-      steps: [
-        {
-          type: 'CORTEX_STEP_TYPE_GENERIC',
-          status: 'CORTEX_STEP_STATUS_DONE',
-          metadata: {
-            toolCall: {
-              id: 'call-1',
-              name: 'mcp_source-control_git_git_register',
-              argumentsJson: JSON.stringify({
-                path: mcpRepo1,
-                base_ref: 'main',
-                label: 'Inherited Worktree',
-              }),
-            },
-          },
-        },
-        {
-          type: 'CORTEX_STEP_TYPE_MCP_TOOL',
-          status: 'CORTEX_STEP_STATUS_DONE',
-          mcpTool: {
-            toolCall: {
-              id: 'call-2',
-              name: 'git_register',
-              argumentsJson: JSON.stringify({
-                path: mcpRepo2Sub,
-                label: 'Post-Fork Worktree',
-              }),
-            },
-          },
-        },
-      ],
+    const metadata = {
+      projectId: 'proj-git',
+      workspaceUris: [`file://${wsRepo}`, `file://${wsNonGit}`],
     };
 
+    await handleToolCall(
+      {
+        name: 'git_register',
+        arguments: {
+          path: mcpRepo1,
+          base_ref: 'main',
+          label: 'Primary Worktree',
+        },
+        _meta: { 'antigravity.google/conversation_id': convId },
+      },
+      {
+        pluginDataDir,
+        metadata,
+        projectsDirs: [projectsDir],
+      }
+    );
+
+    await handleToolCall(
+      {
+        name: 'git_register',
+        arguments: {
+          path: mcpRepo2Sub,
+          label: 'Feature Worktree',
+        },
+        _meta: { 'antigravity.google/conversation_id': convId },
+      },
+      {
+        pluginDataDir,
+        metadata,
+        projectsDirs: [projectsDir],
+      }
+    );
+
     const state = await getSessionRepoState(convId, null, {
-      trajectoryData,
+      pluginDataDir,
+      metadata,
       projectsDirs: [projectsDir],
     });
 
-    assert.equal(state.isForkedSession, true);
-    assert.equal(state.parentConversationId, 'parent-conv-777');
     // wsNonGit is excluded because it is not a Git repository; 4 Git repos remain
     assert.equal(state.repositories.length, 4);
 
@@ -172,110 +166,66 @@ test('getSessionRepoState aggregates workspace, project, and MCP repositories wi
 
     const mcp1Entry = state.repositories.find((r) => r.path === mcpRepo1);
     assert.ok(mcp1Entry);
-    assert.equal(mcp1Entry.inheritedFromFork, true);
-    assert.equal(mcp1Entry.label, 'Inherited Worktree');
+    assert.equal(mcp1Entry.label, 'Primary Worktree');
     assert.equal(mcp1Entry.baseRef, 'main');
 
     const mcp2Entry = state.repositories.find((r) => r.path === mcpRepo2);
     assert.ok(mcp2Entry);
-    assert.equal(mcp2Entry.inheritedFromFork, false);
-    assert.equal(mcp2Entry.label, 'Post-Fork Worktree');
+    assert.equal(mcp2Entry.label, 'Feature Worktree');
   } finally {
     rmSync(tempRoot, { recursive: true, force: true });
   }
 });
 
-test('git_unregister removes repository and in-flight RUNNING steps are retained without double application', async () => {
-  const convId = 'conv-inflight-git';
-  const runningStep1 = {
-    type: 'CORTEX_STEP_TYPE_GENERIC',
-    status: 'CORTEX_STEP_STATUS_RUNNING',
-    metadata: {
-      toolCall: {
-        id: 'call-run-1',
-        name: 'mcp_source-control_git_git_register',
-        argumentsJson: JSON.stringify({
-          path: '/tmp/repo-alpha',
-          label: 'Alpha',
-        }),
+test('git_register and git_unregister persist session repositories in PLUGIN_DATA', async () => {
+  const tempRoot = mkdtempSync(join(tmpdir(), 'sc-persist-'));
+  try {
+    const convId = 'conv-persist-git';
+    const res1 = await handleToolCall(
+      {
+        name: 'git_register',
+        arguments: { path: '/tmp/repo-alpha', label: 'Alpha' },
+        _meta: { 'antigravity.google/conversation_id': convId },
       },
-    },
-  };
-  const runningStep2 = {
-    type: 'CORTEX_STEP_TYPE_GENERIC',
-    status: 'CORTEX_STEP_STATUS_RUNNING',
-    metadata: {
-      toolCall: {
-        id: 'call-run-2',
-        name: 'mcp_source-control_git_git_register',
-        argumentsJson: JSON.stringify({
-          path: '/tmp/repo-beta',
-          label: 'Beta',
-        }),
-      },
-    },
-  };
-
-  // Call 1 while runningStep1 is RUNNING in trajectory
-  const res1 = await handleToolCall(
-    {
-      name: 'git_register',
-      arguments: { path: '/tmp/repo-alpha', label: 'Alpha' },
-      _meta: { 'antigravity.google/conversation_id': convId },
-    },
-    {
-      trajectoryData: {
-        ok: true,
+      {
+        pluginDataDir: tempRoot,
         metadata: {},
-        parentReferences: [],
-        steps: [runningStep1],
-      },
-    }
-  );
-  const payload1 = JSON.parse(res1.content[0].text);
-  assert.equal(payload1.trackedCount, 1);
+      }
+    );
+    const payload1 = JSON.parse(res1.content[0].text);
+    assert.equal(payload1.trackedCount, 1);
 
-  // Call 2 in the same turn while runningStep1 is still RUNNING and runningStep2 is also RUNNING
-  const res2 = await handleToolCall(
-    {
-      name: 'git_register',
-      arguments: { path: '/tmp/repo-beta', label: 'Beta' },
-      _meta: { 'antigravity.google/conversation_id': convId },
-    },
-    {
-      trajectoryData: {
-        ok: true,
-        metadata: {},
-        parentReferences: [],
-        steps: [runningStep1, runningStep2],
+    const res2 = await handleToolCall(
+      {
+        name: 'git_register',
+        arguments: { path: '/tmp/repo-beta', label: 'Beta' },
+        _meta: { 'antigravity.google/conversation_id': convId },
       },
-    }
-  );
-  const payload2 = JSON.parse(res2.content[0].text);
-  assert.equal(payload2.trackedCount, 2);
+      {
+        pluginDataDir: tempRoot,
+        metadata: {},
+      }
+    );
+    const payload2 = JSON.parse(res2.content[0].text);
+    assert.equal(payload2.trackedCount, 2);
 
-  // Call 3: unregister repo-alpha once steps are DONE
-  const res3 = await handleToolCall(
-    {
-      name: 'git_unregister',
-      arguments: { path: '/tmp/repo-alpha' },
-      _meta: { 'antigravity.google/conversation_id': convId },
-    },
-    {
-      trajectoryData: {
-        ok: true,
-        metadata: {},
-        parentReferences: [],
-        steps: [
-          { ...runningStep1, status: 'CORTEX_STEP_STATUS_DONE' },
-          { ...runningStep2, status: 'CORTEX_STEP_STATUS_DONE' },
-        ],
+    const res3 = await handleToolCall(
+      {
+        name: 'git_unregister',
+        arguments: { path: '/tmp/repo-alpha' },
+        _meta: { 'antigravity.google/conversation_id': convId },
       },
-    }
-  );
-  const payload3 = JSON.parse(res3.content[0].text);
-  assert.equal(payload3.trackedCount, 1);
-  assert.equal(payload3.repositories[0].path, '/tmp/repo-beta');
+      {
+        pluginDataDir: tempRoot,
+        metadata: {},
+      }
+    );
+    const payload3 = JSON.parse(res3.content[0].text);
+    assert.equal(payload3.trackedCount, 1);
+    assert.equal(payload3.repositories[0].path, '/tmp/repo-beta');
+  } finally {
+    rmSync(tempRoot, { recursive: true, force: true });
+  }
 });
 
 test('extractGitStepAction supports CLI fallback and worktree_* compatibility', () => {
@@ -588,15 +538,13 @@ test('parseDiffLineRange, parseDiffAnchorUri, formatDiffAnchorLink, and git_diff
           lines: 'L25',
           context_lines: 2,
         },
-        _meta: { 'antigravity.google/conversation_id': 'conv-ctx-1' },
+        _meta: {
+          'antigravity.google/conversation_id': 'conv-ctx-1',
+          'antigravity.google/workspace_paths': [repoDir],
+        },
       },
       {
-        trajectoryData: {
-          ok: true,
-          metadata: { workspaceUris: [`file://${repoDir}`] },
-          parentReferences: [],
-          steps: [],
-        },
+        pluginDataDir: join(tempRoot, 'plugin_data'),
       }
     );
     assert.equal(mcpRes.isError, false);

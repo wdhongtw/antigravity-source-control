@@ -24,8 +24,8 @@ respond to inline diff review comments.
 - **Unregistering (`git_unregister`)**: When a temporary worktree or repository
   is cleaned up, call `git_unregister` with `path`.
 - **Listing (`git_list`)**: Call `git_list` to inspect all repositories and
-  worktrees tracked in the active conversation (including workspace/project
-  roots and any inherited across client-side session forks).
+  worktrees tracked in the active conversation (including workspace and project
+  roots).
 
 ## 2. Citing Clickable Logical Diffs (`sidecar://source-control/git_ui/?...`)
 
