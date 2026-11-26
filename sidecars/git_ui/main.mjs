@@ -7,7 +7,7 @@
  * `unstage`, `discard`, `commit`).
  */
 
-import { readFileSync, statSync, watchFile } from 'node:fs';
+import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
@@ -32,34 +32,13 @@ const STATIC_ASSETS = {
   '/app.js': ['app.js', 'application/javascript; charset=utf-8'],
 };
 
-const staticFileCache = new Map();
-
-function readCachedAsset(fileName) {
-  const fullPath = join(__dirname, fileName);
-  try {
-    const mtimeMs = Math.floor(statSync(fullPath).mtimeMs);
-    const cached = staticFileCache.get(fileName);
-    if (cached && cached.mtimeMs === mtimeMs) {
-      return cached.content;
-    }
-    const content = readFileSync(fullPath, 'utf-8');
-    staticFileCache.set(fileName, { mtimeMs, content });
-    return content;
-  } catch {
-    return readFileSync(fullPath, 'utf-8');
-  }
-}
-
-function computeUiAssetVersion() {
-  try {
-    const files = ['index.html', 'styles.css', 'app.js'];
-    return files
-      .map((f) => Math.floor(statSync(join(__dirname, f)).mtimeMs))
-      .join('-');
-  } catch {
-    return '0';
-  }
-}
+const cachedAssets = new Map([
+  ['index.html', readFileSync(join(__dirname, 'index.html'), 'utf-8')],
+  ...Object.values(STATIC_ASSETS).map(([file]) => [
+    file,
+    readFileSync(join(__dirname, file), 'utf-8'),
+  ]),
+]);
 
 const app = new RawSidecarServer();
 
@@ -74,7 +53,6 @@ async function buildRootsPayload(conversationId) {
     projectId: sessionState.projectId,
     projectName: sessionState.projectName,
     repositories,
-    uiAssetVersion: computeUiAssetVersion(),
     timestamp: Date.now(),
   };
 }
@@ -91,7 +69,6 @@ async function buildInitialBootState(url) {
         projectId: sessionState.projectId,
         projectName: sessionState.projectName,
         repositories: [],
-        uiAssetVersion: computeUiAssetVersion(),
         timestamp: Date.now(),
       },
       selectedRootPath: '',
@@ -137,7 +114,6 @@ async function buildInitialBootState(url) {
     projectId: sessionState.projectId,
     projectName: sessionState.projectName,
     repositories,
-    uiAssetVersion: computeUiAssetVersion(),
     timestamp: Date.now(),
   };
 
@@ -151,7 +127,7 @@ async function buildInitialBootState(url) {
 }
 
 async function renderIndexHtmlWithBoot(url) {
-  const rawHtml = readCachedAsset('index.html');
+  const rawHtml = cachedAssets.get('index.html') || '';
   let bootState = null;
   try {
     bootState = await Promise.race([
@@ -162,24 +138,29 @@ async function renderIndexHtmlWithBoot(url) {
     bootState = null;
   }
 
-  if (!bootState) {
-    return rawHtml;
+  let html = rawHtml;
+  if (bootState) {
+    const safeJson = JSON.stringify(bootState).replace(/</g, '\\u003c');
+    const bootScript = `<script>window.__INITIAL_SC_BOOT__=${safeJson};</script>\n  <script src="/app.js"></script>`;
+    html = rawHtml.replace('<script src="/app.js"></script>', bootScript);
   }
-
-  const safeJson = JSON.stringify(bootState).replace(/</g, '\\u003c');
-  const bootScript = `<script>window.__INITIAL_SC_BOOT__=${safeJson};</script>\n  <script src="/app.js"></script>`;
-  return rawHtml.replace('<script src="/app.js"></script>', bootScript);
+  return new HttpResponse(html, {
+    contentType: 'text/html; charset=utf-8',
+    headers: { 'Cache-Control': 'no-store' },
+  });
 }
 
 app.page('/', (url) => renderIndexHtmlWithBoot(url));
 app.page('/fullscreen', (url) => renderIndexHtmlWithBoot(url));
 
 for (const [route, [file, contentType]] of Object.entries(STATIC_ASSETS)) {
+  const assetBody = cachedAssets.get(file) || '';
   app.api(
     route,
     () =>
-      new HttpResponse(readCachedAsset(file), {
+      new HttpResponse(assetBody, {
         contentType,
+        headers: { 'Cache-Control': 'no-store' },
       }),
     'GET'
   );
@@ -309,17 +290,5 @@ app.api(
   },
   'POST'
 );
-
-for (const watched of [
-  join(__dirname, 'main.mjs'),
-  join(__dirname, '../../lib/session_repos.mjs'),
-  join(__dirname, '../../lib/git_service.mjs'),
-]) {
-  watchFile(watched, { interval: 2000 }, (curr, prev) => {
-    if (curr.mtimeMs !== prev.mtimeMs) {
-      process.exit(0);
-    }
-  }).unref();
-}
 
 app.run();

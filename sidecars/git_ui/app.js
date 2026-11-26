@@ -19,7 +19,6 @@
     conversationId: '',
     projectId: '',
     projectName: '',
-    uiAssetVersion: '',
     roots: [],
     selectedRootPath: '',
     selectedChangeFile: '',
@@ -2156,17 +2155,6 @@
         conversationId: state.conversationId,
       });
 
-      if (data.uiAssetVersion) {
-        if (
-          state.uiAssetVersion &&
-          state.uiAssetVersion !== data.uiAssetVersion
-        ) {
-          window.location.reload();
-          return;
-        }
-        state.uiAssetVersion = data.uiAssetVersion;
-      }
-
       state.roots = data.repositories || [];
       state.projectId = data.projectId || '';
       state.projectName = data.projectName || '';
@@ -3039,7 +3027,6 @@
       if (!state.conversationId && rData.conversationId) {
         state.conversationId = rData.conversationId;
       }
-      state.uiAssetVersion = rData.uiAssetVersion || '';
       state.roots = rData.repositories || [];
       state.projectId = rData.projectId || '';
       state.projectName = rData.projectName || '';
@@ -3079,7 +3066,6 @@
             hasExplicitRev: dl.hasExplicitRev ? '1' : '0',
           }).catch(() => null),
         ]);
-        state.uiAssetVersion = rootsData.uiAssetVersion || '';
         state.roots = rootsData.repositories || [];
         state.projectId = rootsData.projectId || '';
         state.projectName = rootsData.projectName || '';
