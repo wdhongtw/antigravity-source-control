@@ -293,33 +293,70 @@
     return `<span class="commit-gpg-slot unsigned"${tipAttr}><span class="commit-dot" aria-hidden="true"></span></span>`;
   }
 
+  function renderEmptyRootCardHtml({
+    variant = 'repo',
+    title = '',
+    description = '',
+    path = '',
+    hintHtml = '',
+  }) {
+    const iconSvg =
+      variant === 'warn'
+        ? `<svg width="18" height="18" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+            <path d="M8 2.2 14 13H2L8 2.2Z" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/>
+            <path d="M8 6.2v3.2" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/>
+            <circle cx="8" cy="11.2" r="0.75" fill="currentColor"/>
+          </svg>`
+        : `<svg width="18" height="18" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+            <circle cx="4.5" cy="3.5" r="1.6" stroke="currentColor" stroke-width="1.4"/>
+            <circle cx="4.5" cy="12.5" r="1.6" stroke="currentColor" stroke-width="1.4"/>
+            <circle cx="11.5" cy="6.5" r="1.6" stroke="currentColor" stroke-width="1.4"/>
+            <path d="M4.5 5.1v5.8M11.5 8.1c0 2-2.2 2.9-7 2.9" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/>
+          </svg>`;
+
+    return `
+      <div class="empty-view-card">
+        <div class="empty-view-icon${variant === 'warn' ? ' warn' : ''}">${iconSvg}</div>
+        ${title ? `<div class="empty-view-title">${esc(title)}</div>` : ''}
+        ${description ? `<div class="empty-view-desc">${esc(description)}</div>` : ''}
+        ${path ? `<code class="empty-view-path">${esc(path)}</code>` : ''}
+        ${hintHtml ? `<div class="empty-view-hint">${hintHtml}</div>` : ''}
+      </div>`;
+  }
+
   function renderHeaderAndRoots() {
     if ($('count-roots')) {
-      $('count-roots').textContent = `${state.roots.length} tracked`;
+      $('count-roots').textContent = String(state.roots.length);
     }
 
+    const headerEl = document.querySelector('.header');
     const listEl = $('root-list');
     const activeBarEl = $('active-repo-bar');
     const emptyStateEl = $('empty-root-state');
     const workspaceEl = $('repo-workspace');
 
+    headerEl?.classList.toggle('is-empty', state.roots.length === 0);
+
     if (state.roots.length === 0) {
-      setHtmlIfChanged(
-        listEl,
-        '<div class="empty-state">No associated Git repositories in this session</div>'
-      );
+      listEl.classList.add('hidden');
+      setHtmlIfChanged(listEl, '');
       activeBarEl?.classList.add('hidden');
       emptyStateEl.classList.remove('hidden');
       setHtmlIfChanged(
         emptyStateEl,
-        `<div>No Git repositories or worktrees tracked in this session yet.</div>
-         <div class="empty-hint">
-           Register a repository or worktree using the <code>git_register</code> MCP tool.
-         </div>`
+        renderEmptyRootCardHtml({
+          title: 'No Git repositories in this session',
+          description:
+            'Session workspaces and project repositories appear here automatically.',
+          hintHtml:
+            'Ask the agent to track an additional repository or worktree with <code>git_register</code>.',
+        })
       );
       workspaceEl.classList.add('hidden');
       return;
     }
+
+    listEl.classList.remove('hidden');
 
     const rowsHtml = state.roots
       .map((r) => {
@@ -422,6 +459,14 @@
     if (!activeRoot) {
       activeBarEl?.classList.add('hidden');
       emptyStateEl.classList.remove('hidden');
+      setHtmlIfChanged(
+        emptyStateEl,
+        renderEmptyRootCardHtml({
+          title: 'Select a repository',
+          description:
+            'Choose a tracked repository or worktree above to inspect changes and diffs.',
+        })
+      );
       workspaceEl.classList.add('hidden');
       return;
     }
@@ -431,8 +476,19 @@
       emptyStateEl.classList.remove('hidden');
       setHtmlIfChanged(
         emptyStateEl,
-        `<div>${!activeRoot.existsOnDisk ? 'Repository path does not exist on disk:' : 'Directory is not a Git repository:'}</div>
-         <div class="empty-hint"><code>${esc(activeRoot.path)}</code></div>`
+        renderEmptyRootCardHtml({
+          variant: 'warn',
+          title: !activeRoot.existsOnDisk
+            ? 'Repository folder not found'
+            : 'Not a Git repository',
+          description: !activeRoot.existsOnDisk
+            ? 'This tracked directory does not currently exist on disk.'
+            : 'The selected directory does not contain a Git repository.',
+          path: activeRoot.path,
+          hintHtml: !activeRoot.existsOnDisk
+            ? 'Select another repository above or unregister it with <code>git_unregister</code>.'
+            : 'Initialize Git in this folder or select another tracked repository above.',
+        })
       );
       workspaceEl.classList.add('hidden');
       return;
@@ -2189,7 +2245,11 @@
       if (!silent) {
         setHtmlIfChanged(
           $('empty-root-state'),
-          `<div class="empty-state">Error loading session repositories: ${esc(err.message)}</div>`
+          renderEmptyRootCardHtml({
+            variant: 'warn',
+            title: 'Could not load session repositories',
+            description: err.message || 'Unexpected error while inspecting Git repositories.',
+          })
         );
       }
     }
