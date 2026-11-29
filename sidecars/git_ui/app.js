@@ -21,6 +21,7 @@
     projectName: '',
     roots: [],
     selectedRootPath: '',
+    reposExpanded: null, // null = auto (>1 repos expanded), boolean = manual override
     selectedChangeFile: '',
     scmExpanded: false,
     collapsedChangeGroups: new Set(), // 'staged' | 'unstaged'
@@ -325,23 +326,44 @@
       </div>`;
   }
 
+  function isReposExpanded() {
+    if (state.roots.length === 0) return false;
+    if (state.reposExpanded !== null) return state.reposExpanded;
+    return state.roots.length > 1;
+  }
+
   function renderHeaderAndRoots() {
     if ($('count-roots')) {
       $('count-roots').textContent = String(state.roots.length);
     }
 
     const headerEl = document.querySelector('.header');
+    const toggleBtn = $('btn-toggle-roots');
+    const chevronEl = $('root-toggle-chevron');
+    const summaryEl = $('root-active-summary');
+    const listWrapEl = $('root-list-wrap');
     const listEl = $('root-list');
-    const activeBarEl = $('active-repo-bar');
     const emptyStateEl = $('empty-root-state');
     const workspaceEl = $('repo-workspace');
 
-    headerEl?.classList.toggle('is-empty', state.roots.length === 0);
+    const canExpand = state.roots.length > 0;
+    const expanded = isReposExpanded();
+
+    headerEl?.classList.toggle('is-expanded', expanded);
+    if (toggleBtn) {
+      toggleBtn.disabled = !canExpand;
+      toggleBtn.setAttribute('aria-expanded', expanded ? 'true' : 'false');
+    }
+    if (chevronEl) {
+      chevronEl.classList.toggle('hidden', !canExpand);
+      chevronEl.innerHTML = expanded ? '&#9662;' : '&#9656;';
+    }
+    listWrapEl?.classList.toggle('hidden', !expanded);
 
     if (state.roots.length === 0) {
-      listEl.classList.add('hidden');
       setHtmlIfChanged(listEl, '');
-      activeBarEl?.classList.add('hidden');
+      setHtmlIfChanged(summaryEl, '');
+      summaryEl?.removeAttribute('title');
       emptyStateEl.classList.remove('hidden');
       setHtmlIfChanged(
         emptyStateEl,
@@ -356,8 +378,6 @@
       workspaceEl.classList.add('hidden');
       return;
     }
-
-    listEl.classList.remove('hidden');
 
     const rowsHtml = state.roots
       .map((r) => {
@@ -458,7 +478,8 @@
 
     const activeRoot = getActiveRoot();
     if (!activeRoot) {
-      activeBarEl?.classList.add('hidden');
+      setHtmlIfChanged(summaryEl, '');
+      summaryEl?.removeAttribute('title');
       emptyStateEl.classList.remove('hidden');
       setHtmlIfChanged(
         emptyStateEl,
@@ -473,7 +494,14 @@
     }
 
     if (!activeRoot.existsOnDisk || !activeRoot.isGitRepo) {
-      activeBarEl?.classList.add('hidden');
+      if (summaryEl) {
+        summaryEl.title = activeRoot.path || '';
+        setHtmlIfChanged(
+          summaryEl,
+          `<span class="active-repo-name">${esc(activeRoot.displayName || activeRoot.name)}</span>
+           <span class="status-pill missing">${!activeRoot.existsOnDisk ? 'Missing' : 'No Git'}</span>`
+        );
+      }
       emptyStateEl.classList.remove('hidden');
       setHtmlIfChanged(
         emptyStateEl,
@@ -495,23 +523,22 @@
       return;
     }
 
-    if (activeBarEl) {
-      const kindTag = activeRoot.isMainWorktree ? 'Active Repo' : 'Active Worktree';
+    if (summaryEl) {
+      const worktreePill = !activeRoot.isMainWorktree
+        ? '<span class="source-pill src-worktree">Worktree</span>'
+        : '';
       const baseSuffix =
         activeRoot.baseRef &&
         activeRoot.baseRef !== 'HEAD' &&
         activeRoot.baseRef !== activeRoot.branch
           ? ` → ${activeRoot.baseRef}`
           : '';
-      activeBarEl.classList.remove('hidden');
+      summaryEl.title = activeRoot.displayPath || activeRoot.path || '';
       setHtmlIfChanged(
-        activeBarEl,
-        `<div class="active-repo-left">
-          <span class="active-repo-tag">${esc(kindTag)}</span>
-          <span class="active-repo-name">${esc(activeRoot.displayName || activeRoot.name)}</span>
-          <span class="active-repo-branch">${esc(activeRoot.branch + baseSuffix)}</span>
-        </div>
-        <code class="active-repo-path" title="${esc(activeRoot.path)}">${esc(activeRoot.displayPath)}</code>`
+        summaryEl,
+        `${worktreePill}
+         <span class="active-repo-name">${esc(activeRoot.displayName || activeRoot.name)}</span>
+         <span class="active-repo-branch">${esc(activeRoot.branch + baseSuffix)}</span>`
       );
     }
 
@@ -2996,6 +3023,17 @@
       return;
     }
     if (
+      (e.key === 'Enter' || e.key === ' ') &&
+      e.target &&
+      e.target.closest?.('[data-select-root]') &&
+      !e.target.closest?.('[data-action]')
+    ) {
+      const rootRow = e.target.closest('[data-select-root]');
+      e.preventDefault();
+      selectRootRepository(rootRow.dataset.selectRoot);
+      return;
+    }
+    if (
       state.reviewModalOpen &&
       e.target &&
       e.target.id === 'review-summary-input' &&
@@ -3010,6 +3048,12 @@
         clearFromQueueIds: ids,
       });
     }
+  });
+
+  $('btn-toggle-roots')?.addEventListener('click', () => {
+    if (state.roots.length === 0) return;
+    state.reposExpanded = !isReposExpanded();
+    renderHeaderAndRoots();
   });
 
   $('btn-toggle-scm')?.addEventListener('click', () => {

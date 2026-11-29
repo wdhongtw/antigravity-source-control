@@ -10,19 +10,27 @@
 <body>
   <div class="app">
     <header class="header">
-      <!-- Top Clickable Repository / Worktree Rows -->
-      <div class="root-selector-box">
-        <div class="root-selector-header">
+      <button
+        type="button"
+        id="btn-toggle-roots"
+        class="root-toggle-bar"
+        aria-expanded="false"
+        aria-controls="root-list-wrap"
+        disabled
+      >
+        <span class="root-toggle-left">
+          <span id="root-toggle-chevron" class="root-toggle-chevron hidden" aria-hidden="true">&#9656;</span>
           <span class="root-selector-label">
             Repositories
             <span id="count-roots" class="badge-count">0</span>
           </span>
-        </div>
-        <div id="root-list" class="root-list hidden" role="listbox" aria-label="Tracked Git repositories and worktrees"></div>
-      </div>
+        </span>
+        <span id="root-active-summary" class="root-active-summary"></span>
+      </button>
 
-      <!-- Active Repository Context Bridge Bar -->
-      <div id="active-repo-bar" class="active-repo-bar hidden" role="status" aria-live="polite"></div>
+      <div id="root-list-wrap" class="root-list-wrap hidden">
+        <div id="root-list" class="root-list" role="listbox" aria-label="Tracked Git repositories and worktrees"></div>
+      </div>
     </header>
 
     <main id="vcs-body" class="vcs-body">
