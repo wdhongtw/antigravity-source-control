@@ -22,6 +22,7 @@
     roots: [],
     selectedRootPath: '',
     selectedChangeFile: '',
+    scmExpanded: false,
     collapsedChangeGroups: new Set(), // 'staged' | 'unstaged'
     amendCommit: false,
     committing: false,
@@ -535,10 +536,12 @@
       : `Discard unstaged changes in <code>${esc(p.filePath)}</code>?`;
 
     bar.innerHTML = `
-      <div class="mutation-title">${titleHtml}</div>
-      <div class="mutation-controls">
-        <button type="button" id="btn-discard-confirm" class="ghost-btn danger">Discard</button>
-        <button type="button" id="btn-discard-cancel" class="ghost-btn">Cancel</button>
+      <div class="mutation-card">
+        <div class="mutation-title">${titleHtml}</div>
+        <div class="mutation-controls">
+          <button type="button" id="btn-discard-cancel" class="ghost-btn">Cancel</button>
+          <button type="button" id="btn-discard-confirm" class="ghost-btn danger">Discard</button>
+        </div>
       </div>`;
   }
 
@@ -595,6 +598,48 @@
   function renderSourceControlPanel(wt) {
     renderDiscardMutationBar();
 
+    const stagedCount = wt.counts?.staged || 0;
+    const unstagedCount = wt.counts?.unstaged || 0;
+    const untrackedCount = wt.counts?.untracked || 0;
+    const totalDirty = wt.counts?.totalDirty || 0;
+
+    const toggleBtn = $('btn-toggle-scm');
+    const chevronEl = $('scm-toggle-chevron');
+    const totalCountEl = $('scm-total-count');
+    const summaryEl = $('scm-toggle-summary');
+    const bodyEl = $('scm-section-body');
+
+    toggleBtn?.setAttribute('aria-expanded', state.scmExpanded ? 'true' : 'false');
+    if (chevronEl) {
+      chevronEl.innerHTML = state.scmExpanded ? '&#9662;' : '&#9656;';
+    }
+    if (totalCountEl) {
+      totalCountEl.textContent = String(totalDirty);
+    }
+    if (summaryEl) {
+      const pills = [];
+      const hasDraft = Boolean($('commit-input')?.value.trim());
+      if (!state.scmExpanded && hasDraft) {
+        pills.push(
+          '<span class="status-pill inherited" title="Unsent commit message draft">Draft</span>'
+        );
+      }
+      if (stagedCount > 0) {
+        pills.push(`<span class="status-pill ahead">${stagedCount} staged</span>`);
+      }
+      if (unstagedCount > 0) {
+        pills.push(`<span class="status-pill dirty">${unstagedCount} mod</span>`);
+      }
+      if (untrackedCount > 0) {
+        pills.push(`<span class="status-pill dirty">${untrackedCount} new</span>`);
+      }
+      if (totalDirty === 0) {
+        pills.push('<span class="status-pill clean">Clean</span>');
+      }
+      setHtmlIfChanged(summaryEl, pills.join(''));
+    }
+    bodyEl?.classList.toggle('hidden', !state.scmExpanded);
+
     const commitInput = $('commit-input');
     if (commitInput) {
       commitInput.placeholder = `Message (Ctrl+Enter to commit on "${wt.branch}")`;
@@ -602,8 +647,6 @@
 
     const commitBtn = $('btn-commit');
     if (commitBtn) {
-      const stagedCount = wt.counts?.staged || 0;
-      const totalDirty = wt.counts?.totalDirty || 0;
       if (state.committing) {
         commitBtn.textContent = 'Committing…';
         commitBtn.disabled = true;
@@ -2493,6 +2536,11 @@
 
   // Event Delegation
   document.addEventListener('click', async (e) => {
+    if (e.target === $('mutation-bar')) {
+      state.discardPrompt = null;
+      renderDiscardMutationBar();
+      return;
+    }
     if (e.target === $('review-modal')) {
       const summaryEl = $('review-summary-input');
       if (summaryEl) state.reviewSummaryNote = summaryEl.value;
@@ -2933,6 +2981,12 @@
         return;
       }
     }
+    if (state.discardPrompt && e.key === 'Escape') {
+      e.preventDefault();
+      state.discardPrompt = null;
+      renderDiscardMutationBar();
+      return;
+    }
     if (state.reviewModalOpen && e.key === 'Escape') {
       e.preventDefault();
       const summaryEl = $('review-summary-input');
@@ -2956,6 +3010,12 @@
         clearFromQueueIds: ids,
       });
     }
+  });
+
+  $('btn-toggle-scm')?.addEventListener('click', () => {
+    state.scmExpanded = !state.scmExpanded;
+    const wt = getActiveRoot();
+    if (wt) renderSourceControlPanel(wt);
   });
 
   $('btn-commit')?.addEventListener('click', () => {

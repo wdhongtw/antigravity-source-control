@@ -63,7 +63,9 @@ body {
 }
 
 /* Consistent Scrollbars */
-.vcs-body,
+.diff-section,
+.scm-section-body,
+.empty-root-view,
 .root-list,
 .commits-box,
 .file-hunks {
@@ -71,7 +73,9 @@ body {
   scrollbar-color: color-mix(in srgb, var(--muted-foreground, #71717a) 40%, transparent) transparent;
 }
 
-.vcs-body::-webkit-scrollbar,
+.diff-section::-webkit-scrollbar,
+.scm-section-body::-webkit-scrollbar,
+.empty-root-view::-webkit-scrollbar,
 .root-list::-webkit-scrollbar,
 .commits-box::-webkit-scrollbar,
 .file-hunks::-webkit-scrollbar {
@@ -79,14 +83,18 @@ body {
   height: 6px;
 }
 
-.vcs-body::-webkit-scrollbar-track,
+.diff-section::-webkit-scrollbar-track,
+.scm-section-body::-webkit-scrollbar-track,
+.empty-root-view::-webkit-scrollbar-track,
 .root-list::-webkit-scrollbar-track,
 .commits-box::-webkit-scrollbar-track,
 .file-hunks::-webkit-scrollbar-track {
   background: transparent;
 }
 
-.vcs-body::-webkit-scrollbar-thumb,
+.diff-section::-webkit-scrollbar-thumb,
+.scm-section-body::-webkit-scrollbar-thumb,
+.empty-root-view::-webkit-scrollbar-thumb,
 .root-list::-webkit-scrollbar-thumb,
 .commits-box::-webkit-scrollbar-thumb,
 .file-hunks::-webkit-scrollbar-thumb {
@@ -94,7 +102,9 @@ body {
   border-radius: 999px;
 }
 
-.vcs-body::-webkit-scrollbar-thumb:hover,
+.diff-section::-webkit-scrollbar-thumb:hover,
+.scm-section-body::-webkit-scrollbar-thumb:hover,
+.empty-root-view::-webkit-scrollbar-thumb:hover,
 .root-list::-webkit-scrollbar-thumb:hover,
 .commits-box::-webkit-scrollbar-thumb:hover,
 .file-hunks::-webkit-scrollbar-thumb:hover {
@@ -467,33 +477,105 @@ body {
   color: var(--sc-del-fg);
 }
 
-/* Main Scrollable VCS Body */
+/* Main VCS Body: Pinned Commit & Changes + Scrollable Diff Inspector */
 .vcs-body {
   flex: 1;
   min-height: 0;
   display: flex;
   flex-direction: column;
+  overflow: hidden;
+}
+
+.repo-workspace {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+/* Pinned Collapsible Source Control Section (Commit + Changes Tree) */
+.scm-section {
+  flex-shrink: 0;
+  border-bottom: 1px solid var(--border, rgba(128, 128, 128, 0.22));
+  display: flex;
+  flex-direction: column;
+  background: var(--card, rgba(255, 255, 255, 0.02));
+  z-index: 8;
+}
+
+.scm-toggle-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+  height: 30px;
+  min-height: 30px;
+  padding: 0 12px;
+  border: none;
+  background: transparent;
+  color: var(--foreground, #e4e4e7);
+  font-family: inherit;
+  font-size: 11px;
+  cursor: pointer;
+  user-select: none;
+  text-align: left;
+  flex-wrap: nowrap;
+  transition: background-color 0.12s ease;
+}
+
+.scm-toggle-bar:hover {
+  background: var(--secondary, rgba(128, 128, 128, 0.12));
+}
+
+.scm-toggle-left {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  flex-shrink: 0;
+}
+
+.scm-toggle-chevron {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 10px;
+  color: var(--muted-foreground, #a1a1aa);
+  font-size: 10px;
+  flex-shrink: 0;
+}
+
+.scm-toggle-title {
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.scm-toggle-summary {
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 4px;
+  min-width: 0;
+  overflow: hidden;
+  flex-wrap: nowrap;
+}
+
+.scm-section-body {
+  padding: 8px 12px 10px;
+  border-top: 1px solid var(--border, rgba(128, 128, 128, 0.16));
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-height: min(44vh, 340px);
   overflow-y: auto;
   overflow-x: hidden;
   scrollbar-gutter: stable;
 }
 
-.repo-workspace {
-  display: flex;
-  flex-direction: column;
-}
-
-/* Source Control Section (Commit + Changes Tree) */
-.scm-section {
-  padding: 10px 12px;
-  border-bottom: 1px solid var(--border, rgba(128, 128, 128, 0.22));
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  background: var(--card, rgba(255, 255, 255, 0.02));
-}
-
 .scm-commit-box {
+  flex-shrink: 0;
   display: flex;
   flex-direction: column;
   gap: 6px;
@@ -532,19 +614,33 @@ body {
   gap: 6px;
 }
 
-/* Inline Confirmation Bar */
-.mutation-bar {
+/* Floating Discard Confirmation Overlay (Zero Layout Shift) */
+.mutation-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 65;
+  background: rgba(0, 0, 0, 0.55);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+}
+
+.mutation-card {
+  width: 100%;
+  max-width: 380px;
   display: flex;
   flex-direction: column;
-  gap: 6px;
-  padding: 8px 10px;
-  border-radius: 6px;
-  background: var(--secondary, rgba(128, 128, 128, 0.14));
-  border: 1px solid var(--sc-del-fg);
+  gap: 10px;
+  padding: 12px 14px;
+  border-radius: 8px;
+  background: var(--card, #1c1c21);
+  border: 1px solid color-mix(in srgb, var(--sc-del-fg) 65%, var(--border, rgba(128, 128, 128, 0.3)));
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.45);
 }
 
 .mutation-title {
-  font-size: 11px;
+  font-size: 11.5px;
   font-weight: 600;
   color: var(--foreground, #e4e4e7);
   overflow-wrap: anywhere;
@@ -559,11 +655,13 @@ body {
 .mutation-controls {
   display: flex;
   align-items: center;
+  justify-content: flex-end;
   gap: 6px;
 }
 
 /* Changes Tree Lists */
 .changes-lists {
+  flex-shrink: 0;
   display: flex;
   flex-direction: column;
   gap: 6px;
@@ -786,14 +884,19 @@ body {
   box-shadow: 0 1px 2px rgba(0, 0, 0, 0.15);
 }
 
-/* Diff & Commits Section */
+/* Diff & Commits Section (Scrolls independently below pinned SCM section) */
 .diff-section {
   display: flex;
   flex-direction: column;
   flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
+  scrollbar-gutter: stable;
 }
 
 .diff-header {
+  flex-shrink: 0;
   padding: 10px 12px;
   background: var(--background, #18181b);
   border-bottom: 1px solid var(--border, rgba(128, 128, 128, 0.2));
@@ -1007,6 +1110,7 @@ body {
 
 /* Diff File Cards */
 .diff-container {
+  flex-shrink: 0;
   padding: 8px 12px 54px;
   display: flex;
   flex-direction: column;
@@ -1476,6 +1580,7 @@ body {
 .empty-root-view {
   flex: 1;
   min-height: 0;
+  overflow-y: auto;
   display: flex;
   align-items: center;
   justify-content: center;

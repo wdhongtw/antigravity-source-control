@@ -33,31 +33,45 @@
       </div>
 
       <div id="repo-workspace" class="repo-workspace hidden">
-        <!-- IDE Source Control Changes & Commit Section -->
-        <section class="scm-section" aria-label="Source Control Changes and Commit">
-          <div class="scm-commit-box">
-            <textarea
-              id="commit-input"
-              class="commit-input"
-              rows="2"
-              placeholder="Commit message (Ctrl+Enter to commit)"
-            ></textarea>
-            <div class="commit-controls">
-              <label class="amend-toggle" title="Amend the previous commit (git commit --amend)">
-                <input type="checkbox" id="chk-amend">
-                <span>Amend</span>
-              </label>
-              <div class="commit-btns">
-                <button id="btn-commit" type="button" class="ghost-btn primary">Commit</button>
+        <!-- Pinned Collapsible Source Control Changes & Commit Section -->
+        <section id="scm-section" class="scm-section" aria-label="Source Control Changes and Commit">
+          <button
+            type="button"
+            id="btn-toggle-scm"
+            class="scm-toggle-bar"
+            aria-expanded="false"
+            aria-controls="scm-section-body"
+          >
+            <span class="scm-toggle-left">
+              <span id="scm-toggle-chevron" class="scm-toggle-chevron" aria-hidden="true">&#9656;</span>
+              <span class="scm-toggle-title">Commit &amp; Changes</span>
+              <span id="scm-total-count" class="badge-count">0</span>
+            </span>
+            <span id="scm-toggle-summary" class="scm-toggle-summary"></span>
+          </button>
+
+          <div id="scm-section-body" class="scm-section-body hidden">
+            <div class="scm-commit-box">
+              <textarea
+                id="commit-input"
+                class="commit-input"
+                rows="2"
+                placeholder="Commit message (Ctrl+Enter to commit)"
+              ></textarea>
+              <div class="commit-controls">
+                <label class="amend-toggle" title="Amend the previous commit (git commit --amend)">
+                  <input type="checkbox" id="chk-amend">
+                  <span>Amend</span>
+                </label>
+                <div class="commit-btns">
+                  <button id="btn-commit" type="button" class="ghost-btn primary">Commit</button>
+                </div>
               </div>
             </div>
+
+            <!-- Staged & Working Tree Changes Tree -->
+            <div id="changes-lists" class="changes-lists"></div>
           </div>
-
-          <!-- Inline Confirmation Bar for Discard Actions -->
-          <div id="mutation-bar" class="mutation-bar hidden" role="region" aria-label="Discard confirmation prompt"></div>
-
-          <!-- Staged & Working Tree Changes Tree -->
-          <div id="changes-lists" class="changes-lists"></div>
         </section>
 
         <!-- Unified Diff & Commit Stack Inspector Section -->
@@ -100,6 +114,7 @@
       <span>Comment on Selection</span>
     </div>
     <div id="review-batch-bar" class="review-batch-bar hidden" role="region" aria-label="Queued diff review comments"></div>
+    <div id="mutation-bar" class="mutation-overlay hidden" role="dialog" aria-modal="true" aria-label="Discard confirmation prompt"></div>
     <div id="review-modal" class="review-modal-backdrop hidden" role="dialog" aria-modal="true" aria-label="Review batch summary"></div>
     <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
   </div>
