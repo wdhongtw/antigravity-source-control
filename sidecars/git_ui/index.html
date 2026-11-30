@@ -86,14 +86,35 @@
         <section class="diff-section" aria-label="Unified Diff and Commit Inspector">
           <div class="diff-header">
             <div class="diff-mode-bar">
-              <div class="segmented diff-modes" role="tablist" aria-label="Diff mode">
-                <button type="button" class="seg-btn active" data-mode="working" title="All uncommitted working tree, staged, and untracked changes">Working Tree</button>
-                <button type="button" class="seg-btn" data-mode="staged" title="Staged index changes only (git diff --cached)">Staged</button>
-                <button type="button" class="seg-btn" data-mode="unstaged" title="Unstaged working tree and untracked changes">Unstaged</button>
-                <button type="button" class="seg-btn" data-mode="all" title="Committed + uncommitted changes compared to base branch">All vs Base</button>
-                <button type="button" class="seg-btn" data-mode="branch" title="Committed changes on this branch or recent commit history">Commits</button>
+              <div class="segmented diff-tabs" role="tablist" aria-label="Diff view">
+                <button
+                  type="button"
+                  id="tab-uncommitted"
+                  class="seg-btn active"
+                  role="tab"
+                  aria-selected="true"
+                  data-tab="uncommitted"
+                  title="Uncommitted working tree, staged, and untracked changes"
+                >
+                  <span>Uncommitted</span>
+                  <span id="tab-uncommitted-count" class="badge-count hidden">0</span>
+                </button>
+                <button
+                  type="button"
+                  id="tab-commits"
+                  class="seg-btn"
+                  role="tab"
+                  aria-selected="false"
+                  data-tab="commits"
+                  title="Commits on this branch, cumulative diff vs base, and branch history"
+                >
+                  <span>Commits &amp; Branch</span>
+                  <span id="tab-commits-count" class="badge-count hidden">0</span>
+                </button>
               </div>
             </div>
+
+            <div id="diff-sub-bar" class="diff-sub-bar"></div>
 
             <div id="commits-box" class="commits-box hidden"></div>
 
@@ -133,6 +154,7 @@
     </div>
     <div id="review-batch-bar" class="review-batch-bar hidden" role="region" aria-label="Queued diff review comments"></div>
     <div id="mutation-bar" class="mutation-overlay hidden" role="dialog" aria-modal="true" aria-label="Discard confirmation prompt"></div>
+    <div id="base-ref-modal" class="review-modal-backdrop hidden" role="dialog" aria-modal="true" aria-label="Select compare base branch"></div>
     <div id="review-modal" class="review-modal-backdrop hidden" role="dialog" aria-modal="true" aria-label="Review batch summary"></div>
     <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
   </div>

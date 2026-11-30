@@ -6,9 +6,11 @@
  *    (session workspaces, project folders, and `git_*` MCP trajectory entries).
  * 2. IDE Source Control panel (Staged Changes & Working Tree Changes groups,
  *    one-click stage/unstage/discard with inline confirmation, and commit/amend box).
- * 3. Worktree Inspector multi-mode diff & commit stack viewer (`Working Tree`,
- *    `Staged`, `Unstaged`, `All vs Base`, `Commits`, context stepper, and
- *    interactive `+10 ↑/↓` gap expansion).
+ * 3. Worktree Inspector two-tab diff & commit stack viewer (`Uncommitted` with
+ *    `All`/`Staged`/`Unstaged` filters vs `Commits & Branch` with `Since <base>`
+ *    and `History` scopes, selectable `All vs <base>`/`Uncommitted`/commits,
+ *    per-conversation compare base picker, context stepper, and interactive
+ *    `+10 ↑/↓` gap expansion).
  */
 (() => {
   const POLL_INTERVAL_MS = 4000;
@@ -29,9 +31,20 @@
     committing: false,
     // Inline discard confirmation: { all: boolean, filePath: string, isUntracked: boolean }
     discardPrompt: null,
+    activeTab: 'uncommitted', // 'uncommitted' | 'commits'
+    uncommittedMode: 'working', // 'working' | 'staged' | 'unstaged'
+    commitsScopeMode: null, // null = auto ('since-base' when ahead > 0 else 'history') | 'since-base' | 'history'
+    commitsTarget: 'commit', // 'commit' | 'all' | 'working'
     diffMode: 'working', // 'working' | 'staged' | 'unstaged' | 'all' | 'branch'
     selectedCommit: '',
-    commitsExpanded: null, // null = auto (expanded in Commits mode when no commit selected; collapsed when selected or in All vs Base)
+    commitsExpanded: null, // null = auto, boolean = explicit state
+    baseRefModalOpen: false,
+    baseRefFilter: '',
+    baseRefList: [],
+    baseRefDefault: '',
+    loadingBaseRefs: false,
+    savingBaseRef: false,
+    baseRefError: '',
     contextStepIndex: 2, // default: 3 lines of unified diff context
     diffData: null,
     collapsedFiles: new Set(),
@@ -1730,41 +1743,469 @@
     return `${topHtml}${barHtml}${botHtml}`;
   }
 
+  function getUniqueWorkingCount(wt) {
+    if (!wt) return 0;
+    const staged = wt.changes?.staged || [];
+    const unstaged = wt.changes?.unstaged || [];
+    if (staged.length > 0 || unstaged.length > 0) {
+      const unique = new Set();
+      for (const item of staged) unique.add(item.path);
+      for (const item of unstaged) unique.add(item.path);
+      return unique.size;
+    }
+    return wt.counts?.totalDirty || 0;
+  }
+
+  function getBranchCommits() {
+    if (Array.isArray(state.diffData?.branchCommits)) {
+      return state.diffData.branchCommits;
+    }
+    if (state.diffData?.commitsScope === 'branch') {
+      return state.diffData?.commits || [];
+    }
+    return [];
+  }
+
+  function getRecentCommits() {
+    if (Array.isArray(state.diffData?.recentCommits)) {
+      return state.diffData.recentCommits;
+    }
+    return state.diffData?.commits || [];
+  }
+
+  function isSameCommitSha(a, commitObj) {
+    if (!a || !commitObj) return false;
+    const lower = String(a).toLowerCase();
+    const shortLower = String(commitObj.sha || '').toLowerCase();
+    const fullLower = String(commitObj.fullSha || '').toLowerCase();
+    if (shortLower && (shortLower === lower || shortLower.startsWith(lower) || lower.startsWith(shortLower))) {
+      return true;
+    }
+    if (fullLower && (fullLower === lower || fullLower.startsWith(lower))) {
+      return true;
+    }
+    return false;
+  }
+
+  function findCommitInList(list, sha) {
+    if (!sha || !Array.isArray(list)) return null;
+    return list.find((c) => isSameCommitSha(sha, c)) || null;
+  }
+
+  function getEffectiveCommitsScope() {
+    const branchCommits = getBranchCommits();
+    if (branchCommits.length === 0) return 'history';
+    if (
+      state.commitsScopeMode === 'since-base' ||
+      state.commitsScopeMode === 'history'
+    ) {
+      return state.commitsScopeMode;
+    }
+    return 'since-base';
+  }
+
+  function syncTabStateFromDiffMode(
+    mode,
+    commitSha,
+    { keepCommitsExpanded = false } = {}
+  ) {
+    const cleanMode = mode || 'working';
+    const cleanCommit = commitSha || '';
+    if (cleanCommit || cleanMode === 'branch' || cleanMode === 'all') {
+      state.activeTab = 'commits';
+      if (cleanCommit) {
+        state.commitsTarget = 'commit';
+        state.diffMode = 'branch';
+        state.selectedCommit = cleanCommit;
+        const branchCommits = getBranchCommits();
+        const recentCommits = getRecentCommits();
+        if (
+          branchCommits.length > 0 &&
+          !findCommitInList(branchCommits, cleanCommit) &&
+          findCommitInList(recentCommits, cleanCommit)
+        ) {
+          state.commitsScopeMode = 'history';
+        }
+      } else if (cleanMode === 'all') {
+        state.commitsTarget = 'all';
+        state.diffMode = 'all';
+        state.selectedCommit = '';
+        state.commitsScopeMode = 'since-base';
+      } else {
+        state.commitsTarget = 'commit';
+        state.diffMode = 'branch';
+        state.selectedCommit = '';
+      }
+      if (!keepCommitsExpanded) {
+        state.commitsExpanded = false;
+      }
+      return;
+    }
+
+    state.activeTab = 'uncommitted';
+    state.uncommittedMode =
+      cleanMode === 'staged' || cleanMode === 'unstaged'
+        ? cleanMode
+        : 'working';
+    state.diffMode = state.uncommittedMode;
+    state.selectedCommit = '';
+  }
+
   function isCommitsExpanded() {
     if (state.commitsExpanded !== null) return state.commitsExpanded;
-    if (state.selectedCommit) return false;
-    return state.diffMode === 'branch';
+    return false;
+  }
+
+  function buildBaseRefListHtml(wt) {
+    const filterRaw = (state.baseRefFilter || '').trim();
+    const filterLower = filterRaw.toLowerCase();
+    const defaultRef =
+      state.baseRefDefault || wt?.defaultBaseRef || wt?.baseRef || 'HEAD';
+    const isOverridden = Boolean(wt?.baseRefOverridden);
+    const currentBaseRef = wt?.baseRef || defaultRef;
+    const disabledAttr = state.savingBaseRef ? ' disabled' : '';
+
+    if (state.loadingBaseRefs && state.baseRefList.length === 0) {
+      return '<div class="empty-state">Loading branches and tags…</div>';
+    }
+
+    const rows = [];
+
+    // 1. Auto-detect option (always shown when filter is empty or matches "auto" / defaultRef)
+    if (
+      !filterLower ||
+      'auto'.includes(filterLower) ||
+      defaultRef.toLowerCase().includes(filterLower)
+    ) {
+      const autoActive = !isOverridden;
+      rows.push(`
+        <button
+          type="button"
+          class="base-ref-row${autoActive ? ' active' : ''}"
+          data-select-base-ref=""
+          title="Use auto-detected default branch (${esc(defaultRef)})"
+          ${disabledAttr}
+        >
+          <span class="base-ref-row-name">Auto (${esc(defaultRef)})</span>
+          <span class="base-ref-row-right">
+            <span class="base-ref-kind auto">auto</span>
+          </span>
+        </button>`);
+    }
+
+    const filteredRefs = filterLower
+      ? state.baseRefList.filter((item) =>
+          item.ref.toLowerCase().includes(filterLower)
+        )
+      : state.baseRefList;
+
+    const exactMatch =
+      filterRaw &&
+      state.baseRefList.some(
+        (item) => item.ref.toLowerCase() === filterLower
+      );
+
+    for (const item of filteredRefs) {
+      const isActive = isOverridden && currentBaseRef === item.ref;
+      rows.push(`
+        <button
+          type="button"
+          class="base-ref-row${isActive ? ' active' : ''}"
+          data-select-base-ref="${esc(item.ref)}"
+          title="Compare against ${esc(item.ref)} (${esc(item.kind)})"
+          ${disabledAttr}
+        >
+          <span class="base-ref-row-name">${esc(item.ref)}</span>
+          <span class="base-ref-row-right">
+            <span class="base-ref-kind">${esc(item.kind)}</span>
+          </span>
+        </button>`);
+    }
+
+    // Custom ref option when user types a ref (e.g., HEAD~3, commit SHA, release branch)
+    if (filterRaw && !exactMatch) {
+      rows.push(`
+        <button
+          type="button"
+          class="base-ref-row"
+          data-select-base-ref="${esc(filterRaw)}"
+          title="Compare against custom Git ref ${esc(filterRaw)}"
+          ${disabledAttr}
+        >
+          <span class="base-ref-row-name">Use custom ref "${esc(filterRaw)}"</span>
+          <span class="base-ref-row-right">
+            <span class="base-ref-kind custom">custom</span>
+          </span>
+        </button>`);
+    }
+
+    if (rows.length === 0) {
+      return '<div class="empty-state">No matching branches or tags.</div>';
+    }
+    return rows.join('');
+  }
+
+  function renderBaseRefModal() {
+    const modal = $('base-ref-modal');
+    if (!modal) return;
+    if (!state.baseRefModalOpen) {
+      modal.classList.add('hidden');
+      setHtmlIfChanged(modal, '');
+      return;
+    }
+
+    const wt = getActiveRoot();
+    modal.classList.remove('hidden');
+
+    const existingInput = $('base-ref-filter-input');
+    const existingList = $('base-ref-list-wrap');
+    const existingErr = $('base-ref-error-wrap');
+    if (existingInput && existingList && existingErr) {
+      if (existingInput.value !== state.baseRefFilter) {
+        existingInput.value = state.baseRefFilter;
+      }
+      existingInput.disabled = state.savingBaseRef;
+      setHtmlIfChanged(
+        existingErr,
+        state.baseRefError
+          ? `<div class="base-ref-error">${esc(state.baseRefError)}</div>`
+          : ''
+      );
+      setHtmlIfChanged(existingList, buildBaseRefListHtml(wt));
+      return;
+    }
+
+    const html = `
+      <div class="review-modal-card base-ref-modal-card">
+        <div class="review-modal-header">
+          <div class="base-ref-header-text">
+            <span class="review-modal-title">Compare Base Branch</span>
+            <span class="base-ref-subtitle">Saved for this conversation</span>
+          </div>
+          <button type="button" class="row-btn" data-action="close-base-ref-modal" title="Close (Esc)">&#10005;</button>
+        </div>
+        <div class="review-modal-body">
+          <input
+            id="base-ref-filter-input"
+            type="search"
+            class="base-ref-search"
+            placeholder="Filter branches/tags or enter any Git ref (e.g. HEAD~3)…"
+            autocomplete="off"
+            value="${esc(state.baseRefFilter)}"
+            ${state.savingBaseRef ? 'disabled' : ''}
+          >
+          <div id="base-ref-error-wrap">${state.baseRefError ? `<div class="base-ref-error">${esc(state.baseRefError)}</div>` : ''}</div>
+          <div id="base-ref-list-wrap" class="base-ref-list">${buildBaseRefListHtml(wt)}</div>
+        </div>
+      </div>`;
+    setHtmlIfChanged(modal, html);
+  }
+
+  async function openBaseRefModal() {
+    const wt = getActiveRoot();
+    if (!wt || !wt.existsOnDisk || !wt.isGitRepo) return;
+    state.baseRefModalOpen = true;
+    state.baseRefFilter = '';
+    state.baseRefError = '';
+    state.baseRefDefault = wt.defaultBaseRef || wt.baseRef || 'HEAD';
+    state.loadingBaseRefs = true;
+    renderBaseRefModal();
+    setTimeout(() => {
+      $('base-ref-filter-input')?.focus();
+    }, 15);
+
+    try {
+      const data = await apiGet('/api/refs', { path: wt.path });
+      if (state.selectedRootPath === wt.path && state.baseRefModalOpen) {
+        state.baseRefList = Array.isArray(data.refs) ? data.refs : [];
+        state.baseRefDefault = data.defaultBaseRef || state.baseRefDefault;
+      }
+    } catch (err) {
+      if (state.baseRefModalOpen) {
+        state.baseRefError = err.message || 'Could not load branches';
+      }
+    } finally {
+      state.loadingBaseRefs = false;
+      renderBaseRefModal();
+    }
+  }
+
+  async function applyBaseRefSelection(nextBaseRef) {
+    const wt = getActiveRoot();
+    if (!wt || state.savingBaseRef) return;
+    const cleanRef = String(nextBaseRef || '').trim();
+    state.savingBaseRef = true;
+    state.baseRefError = '';
+    renderBaseRefModal();
+
+    try {
+      const res = await apiPost('/api/base-ref', {
+        conversationId: state.conversationId || resolveConversationId(),
+        path: wt.path,
+        baseRef: cleanRef,
+      });
+      wt.baseRef = res.effectiveBaseRef || cleanRef || wt.baseRef;
+      wt.defaultBaseRef = res.defaultBaseRef || wt.defaultBaseRef;
+      wt.baseRefOverridden = Boolean(res.baseRefOverridden);
+      state.baseRefModalOpen = false;
+      state.baseRefFilter = '';
+      state.baseRefError = '';
+      state.commitsScopeMode = null;
+      state.activeCommentDraft = null;
+      state.highlightedTarget = null;
+      hideSelectionQuotePill();
+      state.gapExpansions.clear();
+      renderBaseRefModal();
+      showToast(
+        res.baseRefOverridden
+          ? `Base branch set to ${wt.baseRef}`
+          : `Base branch reset to Auto (${wt.baseRef})`
+      );
+      await refreshAll({ silent: false });
+    } catch (err) {
+      state.baseRefError = err.message || 'Invalid Git ref';
+    } finally {
+      state.savingBaseRef = false;
+      renderBaseRefModal();
+    }
   }
 
   function renderDiffSection(wt) {
-    document.querySelectorAll('[data-mode]').forEach((btn) => {
-      btn.classList.toggle('active', btn.dataset.mode === state.diffMode);
-    });
+    const workingCount = getUniqueWorkingCount(wt);
+    const stagedCount = wt.counts?.staged || 0;
+    const unstagedTotal =
+      (wt.counts?.unstaged || 0) + (wt.counts?.untracked || 0);
+    const branchCommits = getBranchCommits();
+    const recentCommits = getRecentCommits();
+    const aheadCount =
+      state.diffData && Array.isArray(state.diffData.branchCommits)
+        ? branchCommits.length
+        : wt.aheadCount || 0;
+    const baseRef = wt.baseRef || state.diffData?.baseRef || 'HEAD';
 
+    // 1. Primary 2-tab bar
+    const tabUncommitted = $('tab-uncommitted');
+    const tabCommits = $('tab-commits');
+    if (tabUncommitted) {
+      const active = state.activeTab === 'uncommitted';
+      tabUncommitted.classList.toggle('active', active);
+      tabUncommitted.setAttribute('aria-selected', active ? 'true' : 'false');
+    }
+    if (tabCommits) {
+      const active = state.activeTab === 'commits';
+      tabCommits.classList.toggle('active', active);
+      tabCommits.setAttribute('aria-selected', active ? 'true' : 'false');
+    }
+
+    const uncommittedCountEl = $('tab-uncommitted-count');
+    if (uncommittedCountEl) {
+      uncommittedCountEl.textContent = String(workingCount);
+      uncommittedCountEl.classList.toggle('hidden', workingCount === 0);
+    }
+    const commitsCountEl = $('tab-commits-count');
+    if (commitsCountEl) {
+      commitsCountEl.textContent = String(aheadCount);
+      commitsCountEl.classList.toggle('hidden', aheadCount === 0);
+    }
+
+    // 2. Contextual sub-bar
+    const subBar = $('diff-sub-bar');
+    const effectiveScope = getEffectiveCommitsScope();
+
+    if (subBar) {
+      if (state.activeTab === 'uncommitted') {
+        const subMode = state.uncommittedMode || 'working';
+        const subHtml = `
+          <div class="sub-filter-group" role="group" aria-label="Uncommitted diff filter">
+            <button type="button" class="sub-pill${subMode === 'working' ? ' active' : ''}" data-uncommitted-mode="working" title="All uncommitted working tree, staged, and untracked changes">
+              <span class="sub-pill-label">All</span>
+              <span class="sub-pill-count">${workingCount}</span>
+            </button>
+            <button type="button" class="sub-pill${subMode === 'staged' ? ' active' : ''}" data-uncommitted-mode="staged" title="Staged index changes only (git diff --cached)">
+              <span class="sub-pill-label">Staged</span>
+              <span class="sub-pill-count">${stagedCount}</span>
+            </button>
+            <button type="button" class="sub-pill${subMode === 'unstaged' ? ' active' : ''}" data-uncommitted-mode="unstaged" title="Unstaged working tree and untracked changes">
+              <span class="sub-pill-label">Unstaged</span>
+              <span class="sub-pill-count">${unstagedTotal}</span>
+            </button>
+          </div>
+          <span class="sub-context-meta" title="Comparing working tree and index against HEAD">vs HEAD</span>`;
+        setHtmlIfChanged(subBar, subHtml);
+      } else {
+        const hasBranchCommits = branchCommits.length > 0;
+        const sinceTitle = hasBranchCommits
+          ? `Show ${branchCommits.length} commit${branchCommits.length === 1 ? '' : 's'} ahead of ${baseRef}`
+          : `0 commits ahead of ${baseRef} — switch base branch or browse History`;
+        const baseBtnTitle = wt.baseRefOverridden
+          ? `Comparing against custom base "${baseRef}" for this conversation (click to change or reset to Auto)`
+          : `Comparing against auto-detected base "${baseRef}" (click to change for this conversation)`;
+        const subHtml = `
+          <div class="sub-filter-group" role="group" aria-label="Commit stack scope">
+            <button
+              type="button"
+              class="sub-pill${effectiveScope === 'since-base' ? ' active' : ''}"
+              data-commits-scope="since-base"
+              title="${esc(sinceTitle)}"
+              ${hasBranchCommits ? '' : 'disabled'}
+            >
+              <span class="sub-pill-label">Since ${esc(baseRef)}</span>
+              ${hasBranchCommits ? `<span class="sub-pill-count">${branchCommits.length}</span>` : ''}
+            </button>
+            <button
+              type="button"
+              class="sub-pill${effectiveScope === 'history' ? ' active' : ''}"
+              data-commits-scope="history"
+              title="Full recent commit history on ${esc(wt.branch)}"
+            >
+              <span class="sub-pill-label">History</span>
+              ${recentCommits.length > 0 ? `<span class="sub-pill-count">${recentCommits.length}</span>` : ''}
+            </button>
+          </div>
+          <button
+            type="button"
+            id="btn-base-ref-picker"
+            class="base-ref-btn${wt.baseRefOverridden ? ' overridden' : ''}"
+            data-action="open-base-ref-modal"
+            title="${esc(baseBtnTitle)}"
+          >
+            <span class="base-ref-btn-prefix">vs</span>
+            <span class="base-ref-btn-name">${esc(baseRef)}</span>
+            <span class="base-ref-btn-caret" aria-hidden="true">&#9662;</span>
+          </button>`;
+        setHtmlIfChanged(subBar, subHtml);
+      }
+    }
+
+    // 3. Collapsible unified stack box (Commits & Branch tab only)
     const commitsBox = $('commits-box');
-    const commits = state.diffData?.commits || [];
-    const commitsScope = state.diffData?.commitsScope || 'branch';
-    const showCommitsBox =
-      commits.length > 0 &&
-      (state.diffMode === 'branch' ||
-        (state.diffMode === 'all' && commitsScope === 'branch'));
-
-    if (showCommitsBox) {
+    if (state.activeTab === 'commits') {
+      const hasBranchCommits = branchCommits.length > 0;
+      const activeCommits =
+        effectiveScope === 'since-base' ? branchCommits : recentCommits;
       const expanded = isCommitsExpanded();
-      const selectedCommitObj = state.selectedCommit
-        ? commits.find(
-            (c) =>
-              c.sha === state.selectedCommit ||
-              c.sha.toLowerCase().startsWith(state.selectedCommit.toLowerCase()) ||
-              state.selectedCommit.toLowerCase().startsWith(c.sha.toLowerCase())
-          )
-        : null;
+      const headSha = recentCommits[0]?.sha || branchCommits[0]?.sha || '';
+      const mergeBasePrefix = state.diffData?.mergeBase || '';
+      const selectedCommitObj =
+        state.commitsTarget === 'commit' && state.selectedCommit
+          ? findCommitInList(activeCommits, state.selectedCommit) ||
+            findCommitInList(recentCommits, state.selectedCommit) ||
+            findCommitInList(branchCommits, state.selectedCommit)
+          : null;
 
       commitsBox.classList.remove('hidden');
-      commitsBox.classList.toggle('has-selection', Boolean(state.selectedCommit));
+      commitsBox.classList.add('has-selection');
 
       let summaryHtml = '';
-      if (selectedCommitObj) {
+      if (state.commitsTarget === 'all') {
+        summaryHtml = `
+          <span class="stack-kind-pill">All vs ${esc(baseRef)}</span>
+          <span class="commits-bar-meta">${branchCommits.length} commit${branchCommits.length === 1 ? '' : 's'}${workingCount > 0 ? ' + uncommitted' : ''}</span>`;
+      } else if (state.commitsTarget === 'working') {
+        summaryHtml = `
+          <span class="stack-kind-pill uncommitted">Uncommitted</span>
+          <span class="commits-bar-meta">${workingCount} file${workingCount === 1 ? '' : 's'}</span>`;
+      } else if (selectedCommitObj) {
         summaryHtml = `
           ${renderCommitGpgSlotHtml(selectedCommitObj)}
           <span class="commit-sha">${esc(selectedCommitObj.sha)}</span>
@@ -1773,16 +2214,15 @@
         summaryHtml = `
           <span class="commit-sha">${esc(state.selectedCommit.slice(0, 7))}</span>
           <span class="commit-msg">Selected commit</span>`;
-      } else if (commitsScope === 'branch') {
-        summaryHtml = `<span class="commits-bar-meta">${commits.length} ahead of <code>${esc(wt.baseRef)}</code></span>`;
       } else {
-        summaryHtml = `<span class="commits-bar-meta">Recent on <code>${esc(wt.branch)}</code></span>`;
+        summaryHtml = `<span class="commits-bar-meta">No commits on <code>${esc(wt.branch)}</code></span>`;
       }
 
-      const barTitle =
-        commitsScope === 'branch'
-          ? `Toggle stacked commits (${commits.length} ahead of ${wt.baseRef})`
-          : `Toggle recent commits on ${wt.branch} (${commits.length})`;
+      const barTitleText = effectiveScope === 'since-base' ? 'Stack' : 'History';
+      const barTooltip =
+        effectiveScope === 'since-base'
+          ? `Toggle branch stack (${branchCommits.length} ahead of ${baseRef})`
+          : `Toggle recent commit history on ${wt.branch} (${recentCommits.length})`;
 
       const headerRow = `
         <div
@@ -1791,30 +2231,95 @@
           role="button"
           tabindex="0"
           aria-expanded="${expanded ? 'true' : 'false'}"
-          title="${esc(barTitle)}"
+          title="${esc(barTooltip)}"
         >
           <span class="commits-bar-left">
             <span class="commits-chevron" aria-hidden="true">${expanded ? '&#9662;' : '&#9656;'}</span>
-            <span class="commits-bar-title">Commits</span>
-            <span class="badge-count">${commits.length}</span>
+            <span class="commits-bar-title">${barTitleText}</span>
+            <span class="badge-count">${activeCommits.length}</span>
           </span>
           <span class="commits-bar-summary">${summaryHtml}</span>
-          ${state.selectedCommit ? '<button type="button" class="row-btn commits-clear-btn" data-clear-commit="1" title="Clear selected commit">Clear</button>' : ''}
         </div>`;
 
-      const listHtml = expanded
-        ? `<div class="commits-list">${commits
-            .map(
-              (c) => `
-          <div class="commit-row${state.selectedCommit === c.sha ? ' active' : ''}" data-commit-sha="${esc(c.sha)}" title="Click to inspect commit ${esc(c.sha)} (${esc(c.author)})">
-            ${renderCommitGpgSlotHtml(c)}
-            <span class="commit-sha">${esc(c.sha)}</span>
-            <span class="commit-msg">${esc(c.subject)}</span>
-            <span class="commit-time">${esc(c.relTime)}</span>
-          </div>`
-            )
-            .join('')}</div>`
-        : '';
+      let listHtml = '';
+      if (expanded) {
+        const topRows = [];
+        if (effectiveScope === 'since-base' && hasBranchCommits) {
+          const allActive = state.commitsTarget === 'all';
+          topRows.push(`
+            <div
+              class="commit-row stack-special-row${allActive ? ' active' : ''}"
+              data-stack-target="all"
+              title="Cumulative diff of all commits ahead of ${esc(baseRef)}${workingCount > 0 ? ' plus uncommitted changes' : ''}"
+            >
+              <span class="stack-icon-slot" aria-hidden="true">&Sigma;</span>
+              <span class="stack-special-label">All vs ${esc(baseRef)}</span>
+              <span class="stack-special-meta">${branchCommits.length} commit${branchCommits.length === 1 ? '' : 's'}${workingCount > 0 ? ' + uncommitted' : ''}</span>
+            </div>`);
+        }
+
+        if (workingCount > 0) {
+          const workingActive = state.commitsTarget === 'working';
+          topRows.push(`
+            <div
+              class="commit-row stack-special-row${workingActive ? ' active' : ''}"
+              data-stack-target="working"
+              title="Inspect current uncommitted changes (${workingCount} file${workingCount === 1 ? '' : 's'})"
+            >
+              <span class="stack-icon-slot uncommitted" aria-hidden="true">&#9679;</span>
+              <span class="stack-special-label">Uncommitted</span>
+              <span class="stack-special-meta">${workingCount} file${workingCount === 1 ? '' : 's'}</span>
+            </div>`);
+        }
+
+        const dividerHtml =
+          topRows.length > 0 && activeCommits.length > 0
+            ? '<div class="stack-divider" aria-hidden="true"></div>'
+            : '';
+
+        const commitRowsHtml = activeCommits
+          .map((c) => {
+            const isActive =
+              state.commitsTarget === 'commit' &&
+              isSameCommitSha(state.selectedCommit, c);
+            const isHead = Boolean(headSha && c.sha === headSha);
+            const isMergeBase =
+              effectiveScope === 'history' &&
+              Boolean(mergeBasePrefix) &&
+              Boolean(
+                (c.fullSha && c.fullSha.startsWith(mergeBasePrefix)) ||
+                  mergeBasePrefix.startsWith(c.sha)
+              );
+            const tagsHtml = [
+              isHead ? '<span class="stack-ref-tag head">HEAD</span>' : '',
+              isMergeBase
+                ? `<span class="stack-ref-tag base" title="Merge-base with ${esc(baseRef)}">base</span>`
+                : '',
+            ].join('');
+
+            return `
+              <div
+                class="commit-row${isActive ? ' active' : ''}"
+                data-stack-target="commit"
+                data-commit-sha="${esc(c.sha)}"
+                title="Click to inspect commit ${esc(c.sha)} (${esc(c.author)})"
+              >
+                ${renderCommitGpgSlotHtml(c)}
+                <span class="commit-sha">${esc(c.sha)}</span>
+                ${tagsHtml}
+                <span class="commit-msg">${esc(c.subject)}</span>
+                <span class="commit-time">${esc(c.relTime)}</span>
+              </div>`;
+          })
+          .join('');
+
+        const bodyItems =
+          topRows.length > 0 || activeCommits.length > 0
+            ? `${topRows.join('')}${dividerHtml}${commitRowsHtml}`
+            : '<div class="commits-bar-meta" style="padding: 4px 6px;">No commits yet.</div>';
+
+        listHtml = `<div class="commits-list">${bodyItems}</div>`;
+      }
 
       setHtmlIfChanged(commitsBox, headerRow + listHtml);
     } else {
@@ -1849,7 +2354,7 @@
     if (files.length === 0) {
       setHtmlIfChanged(
         container,
-        `<div class="empty-state">No changes in <strong>${esc(state.diffMode)}</strong> view.</div>`
+        `<div class="empty-state">No changes in <strong>${esc(formatCurrentDiffModeLabel())}</strong> view.</div>`
       );
       return;
     }
@@ -1984,6 +2489,7 @@
     renderHeaderAndRoots();
     renderReviewBatchBar();
     renderReviewModal();
+    renderBaseRefModal();
     const wt = getActiveRoot();
     if (!wt || !wt.existsOnDisk || !wt.isGitRepo) return;
     renderSourceControlPanel(wt);
@@ -2009,6 +2515,7 @@
     targetFile = '',
     targetLines = '',
     hasExplicitRev = true,
+    _autoSnapped = false,
   } = {}) {
     const wt = getActiveRoot();
     if (!wt || !wt.existsOnDisk || !wt.isGitRepo) {
@@ -2021,6 +2528,7 @@
       state.loadingDiff = true;
       renderActiveWorkspace();
     }
+    let needsFollowUpFetch = false;
     try {
       const data = await apiGet('/api/diff', {
         path: wt.path,
@@ -2033,11 +2541,41 @@
         hasExplicitRev: hasExplicitRev ? '1' : '0',
       });
       if (state.selectedRootPath === wt.path) {
-        if (data.mode && data.mode !== state.diffMode && !state.selectedCommit) {
+        if (
+          data.mode &&
+          data.mode !== state.diffMode &&
+          !state.selectedCommit &&
+          state.activeTab === 'uncommitted'
+        ) {
           state.diffMode = data.mode;
+          if (data.mode === 'working' || data.mode === 'staged' || data.mode === 'unstaged') {
+            state.uncommittedMode = data.mode;
+          }
         }
         state.diffData = data;
         seedPreloadedFileLines(wt.path, data);
+
+        if (state.activeTab === 'commits' && !_autoSnapped) {
+          const bCommits = Array.isArray(data.branchCommits)
+            ? data.branchCommits
+            : [];
+          const rCommits = Array.isArray(data.recentCommits)
+            ? data.recentCommits
+            : data.commits || [];
+          const latest = bCommits[0] || rCommits[0] || null;
+
+          if (state.commitsTarget === 'commit' && !state.selectedCommit && latest) {
+            state.selectedCommit = latest.sha;
+            if (bCommits.length > 0) {
+              needsFollowUpFetch = true;
+            }
+          } else if (state.commitsTarget === 'all' && bCommits.length === 0 && latest) {
+            state.commitsTarget = 'commit';
+            state.diffMode = 'branch';
+            state.selectedCommit = latest.sha;
+            needsFollowUpFetch = true;
+          }
+        }
       }
     } catch (err) {
       if (!silent) {
@@ -2046,6 +2584,16 @@
     } finally {
       state.loadingDiff = false;
       renderActiveWorkspace();
+    }
+
+    if (needsFollowUpFetch && state.selectedRootPath === wt.path) {
+      await loadDiffForSelected({
+        silent,
+        targetFile,
+        targetLines,
+        hasExplicitRev,
+        _autoSnapped: true,
+      });
     }
   }
 
@@ -2091,7 +2639,12 @@
     if (changed) {
       state.selectedChangeFile = '';
       state.selectedCommit = '';
+      state.commitsScopeMode = null;
       state.commitsExpanded = null;
+      state.baseRefModalOpen = false;
+      state.baseRefFilter = '';
+      state.baseRefError = '';
+      state.baseRefList = [];
       state.discardPrompt = null;
       state.activeCommentDraft = null;
       state.highlightedTarget = null;
@@ -2099,6 +2652,12 @@
       state.collapsedFiles.clear();
       state.gapExpansions.clear();
       state.diffData = null;
+      if (state.activeTab === 'commits') {
+        state.commitsTarget = 'commit';
+        state.diffMode = 'branch';
+      } else {
+        state.diffMode = state.uncommittedMode || 'working';
+      }
     }
     renderActiveWorkspace();
     await loadDiffForSelected({ silent: false });
@@ -2221,7 +2780,7 @@
       state.diffMode = dl.mode || 'working';
       state.selectedCommit = dl.commit || '';
     }
-    state.commitsExpanded = null;
+    syncTabStateFromDiffMode(state.diffMode, state.selectedCommit);
     state.activeCommentDraft = null;
     hideSelectionQuotePill();
     state.gapExpansions.clear();
@@ -2246,24 +2805,22 @@
     const wt = getActiveRoot();
     if (!wt) return true;
 
-    // Snap commit prefix to exact short SHA in commits list so the active commit row highlights
-    if (state.selectedCommit && Array.isArray(state.diffData?.commits)) {
-      const commitLower = state.selectedCommit.toLowerCase();
-      const matchedCommit = state.diffData.commits.find(
-        (c) =>
-          c.sha.toLowerCase().startsWith(commitLower) ||
-          commitLower.startsWith(c.sha.toLowerCase())
-      );
+    // Snap commit prefix to exact short SHA across branch and history stacks
+    if (state.selectedCommit) {
+      const matchedCommit =
+        findCommitInList(getBranchCommits(), state.selectedCommit) ||
+        findCommitInList(getRecentCommits(), state.selectedCommit);
       if (matchedCommit && matchedCommit.sha !== state.selectedCommit) {
         state.selectedCommit = matchedCommit.sha;
       }
+      syncTabStateFromDiffMode(state.diffMode, state.selectedCommit);
     }
 
     let fileObj = findFileInDiffData(dl.file);
     // If no explicit `rev`/`mode` was provided in the link and the file is not in `working`,
     // fallback to `all` (`All vs Base`) so committed branch changes are still found.
     if (!fileObj && dl.file && !dl.hasExplicitRev && state.diffMode === 'working') {
-      state.diffMode = 'all';
+      syncTabStateFromDiffMode('all', '');
       await loadDiffForSelected({
         silent: false,
         targetFile: dl.file || '',
@@ -2340,7 +2897,9 @@
         state.selectedRootPath = state.roots[0].path;
         state.selectedChangeFile = '';
         state.selectedCommit = '';
+        state.commitsScopeMode = null;
         state.commitsExpanded = null;
+        state.baseRefModalOpen = false;
         state.discardPrompt = null;
         state.activeCommentDraft = null;
         state.highlightedTarget = null;
@@ -2435,6 +2994,11 @@
       if (inputEl) inputEl.value = '';
       state.amendCommit = false;
       if ($('chk-amend')) $('chk-amend').checked = false;
+      if (state.activeTab === 'commits' && state.commitsTarget === 'working' && res.sha) {
+        state.commitsTarget = 'commit';
+        state.diffMode = 'branch';
+        state.selectedCommit = res.sha;
+      }
       showToast(
         `${res.amended ? 'Amended' : 'Committed'} ${res.sha}: ${res.subject}`
       );
@@ -2608,6 +3172,13 @@
       renderDiscardMutationBar();
       return;
     }
+    if (e.target === $('base-ref-modal')) {
+      state.baseRefModalOpen = false;
+      state.baseRefFilter = '';
+      state.baseRefError = '';
+      renderBaseRefModal();
+      return;
+    }
     if (e.target === $('review-modal')) {
       const summaryEl = $('review-summary-input');
       if (summaryEl) state.reviewSummaryNote = summaryEl.value;
@@ -2634,6 +3205,17 @@
       e.stopPropagation();
       const action = actionBtn.dataset.action;
 
+      if (action === 'open-base-ref-modal') {
+        await openBaseRefModal();
+        return;
+      }
+      if (action === 'close-base-ref-modal') {
+        state.baseRefModalOpen = false;
+        state.baseRefFilter = '';
+        state.baseRefError = '';
+        renderBaseRefModal();
+        return;
+      }
       if (action === 'comment-file') {
         const filePath = actionBtn.dataset.file || '';
         if (!filePath) return;
@@ -2946,6 +3528,12 @@
       return;
     }
 
+    const selectBaseRefBtn = e.target.closest('[data-select-base-ref]');
+    if (selectBaseRefBtn) {
+      await applyBaseRefSelection(selectBaseRefBtn.dataset.selectBaseRef || '');
+      return;
+    }
+
     const changeRow = e.target.closest('[data-change-file]');
     if (changeRow) {
       const fp = changeRow.dataset.changeFile;
@@ -2954,11 +3542,13 @@
       state.collapsedFiles.delete(fp);
 
       const targetMode = section === 'staged' ? 'staged' : 'unstaged';
-      if (
-        state.diffMode !== 'working' &&
-        state.diffMode !== targetMode &&
-        state.diffMode !== 'all'
-      ) {
+      const needsSwitch =
+        state.activeTab !== 'uncommitted' ||
+        (state.uncommittedMode !== 'working' &&
+          state.uncommittedMode !== targetMode);
+      if (needsSwitch) {
+        state.activeTab = 'uncommitted';
+        state.uncommittedMode = targetMode;
         state.diffMode = targetMode;
         state.selectedCommit = '';
         await loadDiffForSelected({ silent: false });
@@ -2973,11 +3563,50 @@
       return;
     }
 
-    const modeBtn = e.target.closest('[data-mode]');
-    if (modeBtn) {
-      state.diffMode = modeBtn.dataset.mode;
+    const tabBtn = e.target.closest('[data-tab]');
+    if (tabBtn) {
+      const nextTab = tabBtn.dataset.tab;
+      if (!nextTab || nextTab === state.activeTab) return;
+      state.activeTab = nextTab;
+      state.activeCommentDraft = null;
+      state.highlightedTarget = null;
+      hideSelectionQuotePill();
+      state.gapExpansions.clear();
+
+      if (nextTab === 'uncommitted') {
+        state.diffMode = state.uncommittedMode || 'working';
+        state.selectedCommit = '';
+      } else {
+        const branchCommits = getBranchCommits();
+        const recentCommits = getRecentCommits();
+        const latestCommit = branchCommits[0] || recentCommits[0] || null;
+        state.commitsScopeMode =
+          branchCommits.length > 0 ? 'since-base' : 'history';
+        state.commitsExpanded = true;
+        if (latestCommit) {
+          state.commitsTarget = 'commit';
+          state.diffMode = 'branch';
+          state.selectedCommit = latestCommit.sha;
+        } else {
+          state.commitsTarget = 'working';
+          state.diffMode = 'working';
+          state.selectedCommit = '';
+        }
+      }
+      await loadDiffForSelected({ silent: false });
+      return;
+    }
+
+    const uncommittedBtn = e.target.closest('[data-uncommitted-mode]');
+    if (uncommittedBtn) {
+      const nextMode = uncommittedBtn.dataset.uncommittedMode || 'working';
+      if (state.activeTab === 'uncommitted' && state.uncommittedMode === nextMode) {
+        return;
+      }
+      state.activeTab = 'uncommitted';
+      state.uncommittedMode = nextMode;
+      state.diffMode = nextMode;
       state.selectedCommit = '';
-      state.commitsExpanded = null;
       state.activeCommentDraft = null;
       state.highlightedTarget = null;
       hideSelectionQuotePill();
@@ -2986,16 +3615,52 @@
       return;
     }
 
-    const clearCommitBtn = e.target.closest('[data-clear-commit]');
-    if (clearCommitBtn) {
-      e.stopPropagation();
-      state.selectedCommit = '';
-      state.commitsExpanded = null;
-      state.activeCommentDraft = null;
-      state.highlightedTarget = null;
-      hideSelectionQuotePill();
-      state.gapExpansions.clear();
-      await loadDiffForSelected({ silent: false });
+    const scopeBtn = e.target.closest('[data-commits-scope]');
+    if (scopeBtn) {
+      if (scopeBtn.disabled) return;
+      const nextScope = scopeBtn.dataset.commitsScope;
+      if (!nextScope) return;
+      const branchCommits = getBranchCommits();
+      const recentCommits = getRecentCommits();
+      if (nextScope === 'since-base' && branchCommits.length === 0) return;
+
+      const prevScope = getEffectiveCommitsScope();
+      state.commitsScopeMode = nextScope;
+      state.commitsExpanded = true;
+
+      let needsReload = false;
+      if (nextScope === 'history' && state.commitsTarget === 'all') {
+        const latest = recentCommits[0] || null;
+        if (latest) {
+          state.commitsTarget = 'commit';
+          state.diffMode = 'branch';
+          state.selectedCommit = latest.sha;
+          needsReload = true;
+        }
+      } else if (
+        nextScope === 'since-base' &&
+        state.commitsTarget === 'commit' &&
+        state.selectedCommit &&
+        !findCommitInList(branchCommits, state.selectedCommit)
+      ) {
+        const latest = branchCommits[0] || null;
+        if (latest) {
+          state.selectedCommit = latest.sha;
+          state.diffMode = 'branch';
+          needsReload = true;
+        }
+      }
+
+      if (needsReload) {
+        state.activeCommentDraft = null;
+        state.highlightedTarget = null;
+        hideSelectionQuotePill();
+        state.gapExpansions.clear();
+        await loadDiffForSelected({ silent: false });
+      } else if (prevScope !== nextScope || !isCommitsExpanded()) {
+        const wt = getActiveRoot();
+        if (wt) renderDiffSection(wt);
+      }
       return;
     }
 
@@ -3007,12 +3672,41 @@
       return;
     }
 
-    const commitRow = e.target.closest('[data-commit-sha]');
-    if (commitRow) {
-      const sha = commitRow.dataset.commitSha;
-      const nextCommit = state.selectedCommit === sha ? '' : sha;
-      state.selectedCommit = nextCommit;
-      state.commitsExpanded = nextCommit ? false : null;
+    const stackRow = e.target.closest('[data-stack-target]');
+    if (stackRow) {
+      const target = stackRow.dataset.stackTarget;
+      const sha = stackRow.dataset.commitSha || '';
+      const alreadyActive =
+        (target === 'all' && state.commitsTarget === 'all') ||
+        (target === 'working' && state.commitsTarget === 'working') ||
+        (target === 'commit' &&
+          state.commitsTarget === 'commit' &&
+          sha &&
+          state.selectedCommit.toLowerCase() === sha.toLowerCase());
+
+      state.commitsExpanded = false;
+      if (alreadyActive) {
+        const wt = getActiveRoot();
+        if (wt) renderDiffSection(wt);
+        return;
+      }
+
+      if (target === 'all') {
+        state.commitsTarget = 'all';
+        state.diffMode = 'all';
+        state.selectedCommit = '';
+      } else if (target === 'working') {
+        state.commitsTarget = 'working';
+        state.diffMode = 'working';
+        state.selectedCommit = '';
+      } else if (target === 'commit' && sha) {
+        state.commitsTarget = 'commit';
+        state.diffMode = 'branch';
+        state.selectedCommit = sha;
+      } else {
+        return;
+      }
+
       state.activeCommentDraft = null;
       state.highlightedTarget = null;
       hideSelectionQuotePill();
@@ -3053,9 +3747,35 @@
     if (e.target && e.target.id === 'review-summary-input') {
       state.reviewSummaryNote = e.target.value;
     }
+    if (e.target && e.target.id === 'base-ref-filter-input') {
+      state.baseRefFilter = e.target.value || '';
+      state.baseRefError = '';
+      renderBaseRefModal();
+    }
   });
 
   document.addEventListener('keydown', (e) => {
+    if (e.target && e.target.id === 'base-ref-filter-input') {
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        const firstRow = document.querySelector('#base-ref-list-wrap [data-select-base-ref]');
+        if (firstRow) {
+          applyBaseRefSelection(firstRow.dataset.selectBaseRef || '');
+        } else {
+          const raw = (e.target.value || '').trim();
+          if (raw) applyBaseRefSelection(raw);
+        }
+        return;
+      }
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        state.baseRefModalOpen = false;
+        state.baseRefFilter = '';
+        state.baseRefError = '';
+        renderBaseRefModal();
+        return;
+      }
+    }
     if (e.target && e.target.id === 'diff-comment-input') {
       if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
         e.preventDefault();
@@ -3081,6 +3801,14 @@
       renderDiscardMutationBar();
       return;
     }
+    if (state.baseRefModalOpen && e.key === 'Escape') {
+      e.preventDefault();
+      state.baseRefModalOpen = false;
+      state.baseRefFilter = '';
+      state.baseRefError = '';
+      renderBaseRefModal();
+      return;
+    }
     if (state.reviewModalOpen && e.key === 'Escape') {
       e.preventDefault();
       const summaryEl = $('review-summary-input');
@@ -3092,8 +3820,7 @@
     if (
       (e.key === 'Enter' || e.key === ' ') &&
       e.target &&
-      e.target.closest?.('[data-toggle-commits]') &&
-      !e.target.closest?.('[data-clear-commit]')
+      e.target.closest?.('[data-toggle-commits]')
     ) {
       e.preventDefault();
       state.commitsExpanded = !isCommitsExpanded();
@@ -3210,6 +3937,8 @@
       state.committing ||
       state.sendingReview ||
       state.reviewModalOpen ||
+      state.baseRefModalOpen ||
+      state.savingBaseRef ||
       state.discardPrompt ||
       state.activeCommentDraft ||
       state.draggingCommentRange ||
@@ -3278,6 +4007,7 @@
       state.diffMode = boot.diffMode || 'working';
       state.selectedCommit = boot.selectedCommit || '';
       state.diffData = boot.diffData || null;
+      syncTabStateFromDiffMode(state.diffMode, state.selectedCommit);
       if (state.selectedRootPath && state.diffData) {
         seedPreloadedFileLines(state.selectedRootPath, state.diffData);
       }
@@ -3348,6 +4078,8 @@
         !state.committing &&
         !state.sendingReview &&
         !state.reviewModalOpen &&
+        !state.baseRefModalOpen &&
+        !state.savingBaseRef &&
         !state.discardPrompt &&
         !state.activeCommentDraft &&
         !state.draggingCommentRange &&
