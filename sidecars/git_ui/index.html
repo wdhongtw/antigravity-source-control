@@ -85,58 +85,61 @@
         <!-- Unified Diff & Commit Stack Inspector Section -->
         <section class="diff-section" aria-label="Unified Diff and Commit Inspector">
           <div class="diff-header">
-            <div class="diff-mode-bar">
-              <div class="segmented diff-tabs" role="tablist" aria-label="Diff view">
+            <div class="diff-tab-bar">
+              <div class="diff-tabs" role="tablist" aria-label="Diff view">
                 <button
                   type="button"
                   id="tab-uncommitted"
-                  class="seg-btn active"
+                  class="diff-tab active"
                   role="tab"
                   aria-selected="true"
                   data-tab="uncommitted"
                   title="Uncommitted working tree, staged, and untracked changes"
                 >
                   <span>Uncommitted</span>
-                  <span id="tab-uncommitted-count" class="badge-count hidden">0</span>
+                  <span id="tab-uncommitted-count" class="diff-tab-count hidden">0</span>
                 </button>
                 <button
                   type="button"
                   id="tab-commits"
-                  class="seg-btn"
+                  class="diff-tab"
                   role="tab"
                   aria-selected="false"
                   data-tab="commits"
                   title="Commits on this branch, cumulative diff vs base, and branch history"
                 >
                   <span>Commits &amp; Branch</span>
-                  <span id="tab-commits-count" class="badge-count hidden">0</span>
+                  <span id="tab-commits-count" class="diff-tab-count hidden">0</span>
                 </button>
               </div>
+              <div id="diff-tab-context" class="diff-tab-context"></div>
             </div>
 
-            <div id="diff-sub-bar" class="diff-sub-bar"></div>
+            <div class="diff-header-body">
+              <div id="diff-sub-bar" class="diff-sub-bar"></div>
 
-            <div id="commits-box" class="commits-box hidden"></div>
+              <div id="commits-box" class="commits-box hidden"></div>
 
-            <div class="file-toolbar">
-              <input id="file-filter" type="search" class="file-search" placeholder="Filter files…" autocomplete="off">
-              <span id="diff-summary-stats" class="diff-summary-stats"></span>
-              <div class="ctx-control" title="Surrounding diff context lines (git diff -U)">
-                <button id="btn-ctx-shrink" type="button" class="ghost-btn sm" title="Shrink surrounding context lines">&#8722;</button>
-                <span id="ctx-label" class="ctx-label">3 ctx</span>
-                <button id="btn-ctx-expand" type="button" class="ghost-btn sm" title="Expand surrounding context lines">+</button>
-              </div>
-              <div class="toolbar-icon-group">
-                <button id="btn-expand-all" type="button" class="ghost-btn icon-btn" title="Expand all files" aria-label="Expand all files">
-                  <svg width="13" height="13" viewBox="0 0 16 16" fill="none" aria-hidden="true">
-                    <path d="M4.5 6.25 8 2.75l3.5 3.5M4.5 9.75 8 13.25l3.5-3.5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
-                  </svg>
-                </button>
-                <button id="btn-collapse-all" type="button" class="ghost-btn icon-btn" title="Collapse all files" aria-label="Collapse all files">
-                  <svg width="13" height="13" viewBox="0 0 16 16" fill="none" aria-hidden="true">
-                    <path d="M4.5 3.25 8 6.75l3.5-3.5M4.5 12.75 8 9.25l3.5 3.5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
-                  </svg>
-                </button>
+              <div class="file-toolbar">
+                <input id="file-filter" type="search" class="file-search" placeholder="Filter files…" autocomplete="off">
+                <span id="diff-summary-stats" class="diff-summary-stats"></span>
+                <div class="ctx-control" title="Surrounding diff context lines (git diff -U)">
+                  <button id="btn-ctx-shrink" type="button" class="ghost-btn sm" title="Shrink surrounding context lines">&#8722;</button>
+                  <span id="ctx-label" class="ctx-label">3 ctx</span>
+                  <button id="btn-ctx-expand" type="button" class="ghost-btn sm" title="Expand surrounding context lines">+</button>
+                </div>
+                <div class="toolbar-icon-group">
+                  <button id="btn-expand-all" type="button" class="ghost-btn icon-btn" title="Expand all files" aria-label="Expand all files">
+                    <svg width="13" height="13" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+                      <path d="M4.5 6.25 8 2.75l3.5 3.5M4.5 9.75 8 13.25l3.5-3.5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+                    </svg>
+                  </button>
+                  <button id="btn-collapse-all" type="button" class="ghost-btn icon-btn" title="Collapse all files" aria-label="Collapse all files">
+                    <svg width="13" height="13" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+                      <path d="M4.5 3.25 8 6.75l3.5-3.5M4.5 12.75 8 9.25l3.5 3.5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+                    </svg>
+                  </button>
+                </div>
               </div>
             </div>
           </div>

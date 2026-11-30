@@ -854,42 +854,6 @@ body {
   border-color: color-mix(in srgb, var(--sc-del-fg) 35%, transparent);
 }
 
-.segmented {
-  display: flex;
-  background: var(--secondary, rgba(128, 128, 128, 0.14));
-  border: 1px solid var(--border, rgba(128, 128, 128, 0.2));
-  border-radius: 6px;
-  padding: 2px;
-  gap: 2px;
-}
-
-.seg-btn {
-  flex: 1;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 4px;
-  padding: 4px 5px;
-  border: none;
-  border-radius: 4px;
-  background: transparent;
-  color: var(--muted-foreground, #a1a1aa);
-  font-size: 11px;
-  font-weight: 500;
-  cursor: pointer;
-  white-space: nowrap;
-}
-
-.seg-btn:hover {
-  color: var(--foreground, #fff);
-}
-
-.seg-btn.active {
-  background: var(--card, #27272a);
-  color: var(--foreground, #fff);
-  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.15);
-}
-
 /* Diff & Commits Section: Pinned Diff Header + Independently Scrollable Diff Cards */
 .diff-section {
   display: flex;
@@ -901,35 +865,112 @@ body {
 
 .diff-header {
   flex-shrink: 0;
-  padding: 8px 12px;
+  padding: 0;
   background: var(--background, #18181b);
   border-bottom: 1px solid var(--border, rgba(128, 128, 128, 0.2));
   display: flex;
   flex-direction: column;
-  gap: 6px;
   z-index: 6;
 }
 
-.diff-tabs .seg-btn {
-  height: 24px;
-  padding: 0 8px;
+.diff-tab-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  height: 32px;
+  min-height: 32px;
+  padding: 0 12px;
+  border-bottom: 1px solid var(--border, rgba(128, 128, 128, 0.18));
+  flex-wrap: nowrap;
+}
+
+.diff-tabs {
+  display: inline-flex;
+  align-items: stretch;
+  height: 100%;
+  gap: 14px;
+  flex-shrink: 0;
+}
+
+.diff-tab {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
   gap: 5px;
+  height: 100%;
+  padding: 0 1px;
+  border: none;
+  background: transparent;
+  color: var(--muted-foreground, #a1a1aa);
+  font-size: 11.5px;
+  font-weight: 500;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: color 0.12s ease;
+}
+
+.diff-tab:hover {
+  color: var(--foreground, #e4e4e7);
+}
+
+.diff-tab.active {
+  color: var(--foreground, #fff);
+  font-weight: 600;
+}
+
+.diff-tab.active::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: -1px;
+  height: 2px;
+  border-radius: 2px 2px 0 0;
+  background: var(--primary, #3b82f6);
+}
+
+.diff-tab-count {
+  font-size: 10px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  color: var(--muted-foreground, #a1a1aa);
+  opacity: 0.85;
+}
+
+.diff-tab.active .diff-tab-count {
+  color: var(--foreground, #e4e4e7);
+  opacity: 0.72;
+}
+
+.diff-tab-context {
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-end;
+  min-width: 0;
+  flex: 0 1 auto;
+}
+
+.diff-header-body {
+  padding: 6px 12px 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
 }
 
 .diff-sub-bar {
   display: flex;
   align-items: center;
-  justify-content: space-between;
   gap: 6px;
-  height: 24px;
-  min-height: 24px;
+  height: 22px;
+  min-height: 22px;
   flex-wrap: nowrap;
 }
 
 .sub-filter-group {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
+  gap: 3px;
   min-width: 0;
   flex-wrap: nowrap;
   overflow: hidden;
@@ -940,17 +981,18 @@ body {
   align-items: center;
   gap: 4px;
   height: 22px;
-  padding: 0 7px;
-  border-radius: 4px;
-  border: 1px solid var(--border, rgba(128, 128, 128, 0.22));
+  padding: 0 8px;
+  border-radius: 5px;
+  border: none;
   background: transparent;
   color: var(--muted-foreground, #a1a1aa);
-  font-size: 10.5px;
+  font-size: 11px;
   font-weight: 500;
   cursor: pointer;
   white-space: nowrap;
   flex-shrink: 0;
-  max-width: 170px;
+  max-width: 240px;
+  transition: background-color 0.12s ease, color 0.12s ease;
 }
 
 .sub-pill-label {
@@ -961,13 +1003,13 @@ body {
 
 .sub-pill:hover:not(:disabled) {
   color: var(--foreground, #e4e4e7);
-  background: var(--secondary, rgba(128, 128, 128, 0.14));
+  background: color-mix(in srgb, var(--secondary, rgba(128, 128, 128, 0.18)) 65%, transparent);
 }
 
 .sub-pill.active {
   color: var(--foreground, #fff);
-  background: color-mix(in srgb, var(--primary, #3b82f6) 16%, var(--card, #1f1f23));
-  border-color: color-mix(in srgb, var(--primary, #3b82f6) 52%, var(--border, rgba(128, 128, 128, 0.28)));
+  background: var(--secondary, rgba(128, 128, 128, 0.22));
+  font-weight: 600;
 }
 
 .sub-pill:disabled {
@@ -977,8 +1019,9 @@ body {
 
 .sub-pill-count {
   font-size: 10px;
+  font-weight: 500;
   font-variant-numeric: tabular-nums;
-  opacity: 0.8;
+  opacity: 0.72;
 }
 
 .sub-context-meta {
@@ -992,32 +1035,40 @@ body {
 .base-ref-btn {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
-  height: 22px;
-  max-width: 185px;
-  padding: 0 7px;
+  gap: 3px;
+  height: 21px;
+  max-width: 175px;
+  padding: 0 6px;
   border-radius: 4px;
-  border: 1px solid var(--border, rgba(128, 128, 128, 0.25));
-  background: var(--card, rgba(255, 255, 255, 0.03));
+  border: 1px solid transparent;
+  background: transparent;
   color: var(--muted-foreground, #a1a1aa);
   font-size: 10.5px;
   cursor: pointer;
   white-space: nowrap;
-  flex-shrink: 0;
+  flex-shrink: 1;
+  min-width: 0;
+  transition: background-color 0.12s ease, border-color 0.12s ease, color 0.12s ease;
 }
 
 .base-ref-btn:hover {
   color: var(--foreground, #e4e4e7);
-  border-color: var(--primary, #3b82f6);
+  background: var(--secondary, rgba(128, 128, 128, 0.16));
+  border-color: var(--border, rgba(128, 128, 128, 0.25));
 }
 
 .base-ref-btn.overridden {
-  border-color: color-mix(in srgb, var(--primary, #3b82f6) 55%, var(--border, rgba(128, 128, 128, 0.3)));
+  background: color-mix(in srgb, var(--primary, #3b82f6) 12%, transparent);
+  border-color: color-mix(in srgb, var(--primary, #3b82f6) 35%, transparent);
   color: var(--foreground, #e4e4e7);
 }
 
+.base-ref-btn.overridden:hover {
+  border-color: var(--primary, #3b82f6);
+}
+
 .base-ref-btn-prefix {
-  opacity: 0.75;
+  opacity: 0.72;
   flex-shrink: 0;
 }
 
@@ -1031,7 +1082,7 @@ body {
 
 .base-ref-btn-caret {
   font-size: 9px;
-  opacity: 0.75;
+  opacity: 0.72;
   flex-shrink: 0;
 }
 

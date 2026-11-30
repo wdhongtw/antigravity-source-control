@@ -2108,9 +2108,37 @@
       commitsCountEl.classList.toggle('hidden', aheadCount === 0);
     }
 
-    // 2. Contextual sub-bar
+    // 2. Right-aligned compare context on Row 1 + borderless soft sub-pills on Row 2
+    const tabContextEl = $('diff-tab-context');
     const subBar = $('diff-sub-bar');
     const effectiveScope = getEffectiveCommitsScope();
+
+    if (tabContextEl) {
+      if (state.activeTab === 'uncommitted') {
+        setHtmlIfChanged(
+          tabContextEl,
+          '<span class="sub-context-meta" title="Comparing working tree and index against HEAD">vs HEAD</span>'
+        );
+      } else {
+        const baseBtnTitle = wt.baseRefOverridden
+          ? `Comparing against custom base "${baseRef}" for this conversation (click to change or reset to Auto)`
+          : `Comparing against auto-detected base "${baseRef}" (click to change for this conversation)`;
+        setHtmlIfChanged(
+          tabContextEl,
+          `<button
+            type="button"
+            id="btn-base-ref-picker"
+            class="base-ref-btn${wt.baseRefOverridden ? ' overridden' : ''}"
+            data-action="open-base-ref-modal"
+            title="${esc(baseBtnTitle)}"
+          >
+            <span class="base-ref-btn-prefix">vs</span>
+            <span class="base-ref-btn-name">${esc(baseRef)}</span>
+            <span class="base-ref-btn-caret" aria-hidden="true">&#9662;</span>
+          </button>`
+        );
+      }
+    }
 
     if (subBar) {
       if (state.activeTab === 'uncommitted') {
@@ -2129,17 +2157,13 @@
               <span class="sub-pill-label">Unstaged</span>
               <span class="sub-pill-count">${unstagedTotal}</span>
             </button>
-          </div>
-          <span class="sub-context-meta" title="Comparing working tree and index against HEAD">vs HEAD</span>`;
+          </div>`;
         setHtmlIfChanged(subBar, subHtml);
       } else {
         const hasBranchCommits = branchCommits.length > 0;
         const sinceTitle = hasBranchCommits
           ? `Show ${branchCommits.length} commit${branchCommits.length === 1 ? '' : 's'} ahead of ${baseRef}`
           : `0 commits ahead of ${baseRef} — switch base branch or browse History`;
-        const baseBtnTitle = wt.baseRefOverridden
-          ? `Comparing against custom base "${baseRef}" for this conversation (click to change or reset to Auto)`
-          : `Comparing against auto-detected base "${baseRef}" (click to change for this conversation)`;
         const subHtml = `
           <div class="sub-filter-group" role="group" aria-label="Commit stack scope">
             <button
@@ -2161,18 +2185,7 @@
               <span class="sub-pill-label">History</span>
               ${recentCommits.length > 0 ? `<span class="sub-pill-count">${recentCommits.length}</span>` : ''}
             </button>
-          </div>
-          <button
-            type="button"
-            id="btn-base-ref-picker"
-            class="base-ref-btn${wt.baseRefOverridden ? ' overridden' : ''}"
-            data-action="open-base-ref-modal"
-            title="${esc(baseBtnTitle)}"
-          >
-            <span class="base-ref-btn-prefix">vs</span>
-            <span class="base-ref-btn-name">${esc(baseRef)}</span>
-            <span class="base-ref-btn-caret" aria-hidden="true">&#9662;</span>
-          </button>`;
+          </div>`;
         setHtmlIfChanged(subBar, subHtml);
       }
     }
