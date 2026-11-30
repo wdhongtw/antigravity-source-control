@@ -98,15 +98,25 @@
             <div id="commits-box" class="commits-box hidden"></div>
 
             <div class="file-toolbar">
-              <input id="file-filter" type="search" class="file-search" placeholder="Filter changed files…" autocomplete="off">
+              <input id="file-filter" type="search" class="file-search" placeholder="Filter files…" autocomplete="off">
               <span id="diff-summary-stats" class="diff-summary-stats"></span>
               <div class="ctx-control" title="Surrounding diff context lines (git diff -U)">
                 <button id="btn-ctx-shrink" type="button" class="ghost-btn sm" title="Shrink surrounding context lines">&#8722;</button>
                 <span id="ctx-label" class="ctx-label">3 ctx</span>
                 <button id="btn-ctx-expand" type="button" class="ghost-btn sm" title="Expand surrounding context lines">+</button>
               </div>
-              <button id="btn-expand-all" type="button" class="ghost-btn sm">Expand All</button>
-              <button id="btn-collapse-all" type="button" class="ghost-btn sm">Collapse All</button>
+              <div class="toolbar-icon-group">
+                <button id="btn-expand-all" type="button" class="ghost-btn icon-btn" title="Expand all files" aria-label="Expand all files">
+                  <svg width="13" height="13" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+                    <path d="M4.5 6.25 8 2.75l3.5 3.5M4.5 9.75 8 13.25l3.5-3.5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+                  </svg>
+                </button>
+                <button id="btn-collapse-all" type="button" class="ghost-btn icon-btn" title="Collapse all files" aria-label="Collapse all files">
+                  <svg width="13" height="13" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+                    <path d="M4.5 3.25 8 6.75l3.5-3.5M4.5 12.75 8 9.25l3.5 3.5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+                  </svg>
+                </button>
+              </div>
             </div>
           </div>
 

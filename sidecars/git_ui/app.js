@@ -31,6 +31,7 @@
     discardPrompt: null,
     diffMode: 'working', // 'working' | 'staged' | 'unstaged' | 'all' | 'branch'
     selectedCommit: '',
+    commitsExpanded: null, // null = auto (expanded in Commits mode when no commit selected; collapsed when selected or in All vs Base)
     contextStepIndex: 2, // default: 3 lines of unified diff context
     diffData: null,
     collapsedFiles: new Set(),
@@ -1729,6 +1730,12 @@
     return `${topHtml}${barHtml}${botHtml}`;
   }
 
+  function isCommitsExpanded() {
+    if (state.commitsExpanded !== null) return state.commitsExpanded;
+    if (state.selectedCommit) return false;
+    return state.diffMode === 'branch';
+  }
+
   function renderDiffSection(wt) {
     document.querySelectorAll('[data-mode]').forEach((btn) => {
       btn.classList.toggle('active', btn.dataset.mode === state.diffMode);
@@ -1743,30 +1750,76 @@
         (state.diffMode === 'all' && commitsScope === 'branch'));
 
     if (showCommitsBox) {
+      const expanded = isCommitsExpanded();
+      const selectedCommitObj = state.selectedCommit
+        ? commits.find(
+            (c) =>
+              c.sha === state.selectedCommit ||
+              c.sha.toLowerCase().startsWith(state.selectedCommit.toLowerCase()) ||
+              state.selectedCommit.toLowerCase().startsWith(c.sha.toLowerCase())
+          )
+        : null;
+
       commitsBox.classList.remove('hidden');
-      const titleLabel =
+      commitsBox.classList.toggle('has-selection', Boolean(state.selectedCommit));
+
+      let summaryHtml = '';
+      if (selectedCommitObj) {
+        summaryHtml = `
+          ${renderCommitGpgSlotHtml(selectedCommitObj)}
+          <span class="commit-sha">${esc(selectedCommitObj.sha)}</span>
+          <span class="commit-msg" title="${esc(selectedCommitObj.subject)}">${esc(selectedCommitObj.subject)}</span>`;
+      } else if (state.selectedCommit) {
+        summaryHtml = `
+          <span class="commit-sha">${esc(state.selectedCommit.slice(0, 7))}</span>
+          <span class="commit-msg">Selected commit</span>`;
+      } else if (commitsScope === 'branch') {
+        summaryHtml = `<span class="commits-bar-meta">${commits.length} ahead of <code>${esc(wt.baseRef)}</code></span>`;
+      } else {
+        summaryHtml = `<span class="commits-bar-meta">Recent on <code>${esc(wt.branch)}</code></span>`;
+      }
+
+      const barTitle =
         commitsScope === 'branch'
-          ? `Stacked Commits (${commits.length} ahead of <code>${esc(wt.baseRef)}</code>) — click to filter`
-          : `Recent Commits on <code>${esc(wt.branch)}</code> (${commits.length}) — click to inspect`;
+          ? `Toggle stacked commits (${commits.length} ahead of ${wt.baseRef})`
+          : `Toggle recent commits on ${wt.branch} (${commits.length})`;
+
       const headerRow = `
-        <div class="commits-header">
-          <span>${titleLabel}</span>
-          ${state.selectedCommit ? '<button type="button" class="ghost-btn sm" data-clear-commit="1">Show All</button>' : ''}
+        <div
+          class="commits-bar"
+          data-toggle-commits="1"
+          role="button"
+          tabindex="0"
+          aria-expanded="${expanded ? 'true' : 'false'}"
+          title="${esc(barTitle)}"
+        >
+          <span class="commits-bar-left">
+            <span class="commits-chevron" aria-hidden="true">${expanded ? '&#9662;' : '&#9656;'}</span>
+            <span class="commits-bar-title">Commits</span>
+            <span class="badge-count">${commits.length}</span>
+          </span>
+          <span class="commits-bar-summary">${summaryHtml}</span>
+          ${state.selectedCommit ? '<button type="button" class="row-btn commits-clear-btn" data-clear-commit="1" title="Clear selected commit">Clear</button>' : ''}
         </div>`;
-      const rows = commits
-        .map(
-          (c) => `
+
+      const listHtml = expanded
+        ? `<div class="commits-list">${commits
+            .map(
+              (c) => `
           <div class="commit-row${state.selectedCommit === c.sha ? ' active' : ''}" data-commit-sha="${esc(c.sha)}" title="Click to inspect commit ${esc(c.sha)} (${esc(c.author)})">
             ${renderCommitGpgSlotHtml(c)}
             <span class="commit-sha">${esc(c.sha)}</span>
             <span class="commit-msg">${esc(c.subject)}</span>
             <span class="commit-time">${esc(c.relTime)}</span>
           </div>`
-        )
-        .join('');
-      setHtmlIfChanged(commitsBox, headerRow + rows);
+            )
+            .join('')}</div>`
+        : '';
+
+      setHtmlIfChanged(commitsBox, headerRow + listHtml);
     } else {
       commitsBox.classList.add('hidden');
+      commitsBox.classList.remove('has-selection');
       setHtmlIfChanged(commitsBox, '');
     }
 
@@ -2054,6 +2107,7 @@
     if (changed) {
       state.selectedChangeFile = '';
       state.selectedCommit = '';
+      state.commitsExpanded = null;
       state.discardPrompt = null;
       state.activeCommentDraft = null;
       state.highlightedTarget = null;
@@ -2183,6 +2237,7 @@
       state.diffMode = dl.mode || 'working';
       state.selectedCommit = dl.commit || '';
     }
+    state.commitsExpanded = null;
     state.activeCommentDraft = null;
     hideSelectionQuotePill();
     state.gapExpansions.clear();
@@ -2301,6 +2356,7 @@
         state.selectedRootPath = state.roots[0].path;
         state.selectedChangeFile = '';
         state.selectedCommit = '';
+        state.commitsExpanded = null;
         state.discardPrompt = null;
         state.activeCommentDraft = null;
         state.highlightedTarget = null;
@@ -2937,6 +2993,7 @@
     if (modeBtn) {
       state.diffMode = modeBtn.dataset.mode;
       state.selectedCommit = '';
+      state.commitsExpanded = null;
       state.activeCommentDraft = null;
       state.highlightedTarget = null;
       hideSelectionQuotePill();
@@ -2947,7 +3004,9 @@
 
     const clearCommitBtn = e.target.closest('[data-clear-commit]');
     if (clearCommitBtn) {
+      e.stopPropagation();
       state.selectedCommit = '';
+      state.commitsExpanded = null;
       state.activeCommentDraft = null;
       state.highlightedTarget = null;
       hideSelectionQuotePill();
@@ -2956,10 +3015,20 @@
       return;
     }
 
+    const toggleCommitsBar = e.target.closest('[data-toggle-commits]');
+    if (toggleCommitsBar) {
+      state.commitsExpanded = !isCommitsExpanded();
+      const wt = getActiveRoot();
+      if (wt) renderDiffSection(wt);
+      return;
+    }
+
     const commitRow = e.target.closest('[data-commit-sha]');
     if (commitRow) {
       const sha = commitRow.dataset.commitSha;
-      state.selectedCommit = state.selectedCommit === sha ? '' : sha;
+      const nextCommit = state.selectedCommit === sha ? '' : sha;
+      state.selectedCommit = nextCommit;
+      state.commitsExpanded = nextCommit ? false : null;
       state.activeCommentDraft = null;
       state.highlightedTarget = null;
       hideSelectionQuotePill();
@@ -3020,6 +3089,18 @@
       if (summaryEl) state.reviewSummaryNote = summaryEl.value;
       state.reviewModalOpen = false;
       renderReviewModal();
+      return;
+    }
+    if (
+      (e.key === 'Enter' || e.key === ' ') &&
+      e.target &&
+      e.target.closest?.('[data-toggle-commits]') &&
+      !e.target.closest?.('[data-clear-commit]')
+    ) {
+      e.preventDefault();
+      state.commitsExpanded = !isCommitsExpanded();
+      const wt = getActiveRoot();
+      if (wt) renderDiffSection(wt);
       return;
     }
     if (

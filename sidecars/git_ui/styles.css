@@ -67,7 +67,7 @@ body {
 .scm-section-body,
 .empty-root-view,
 .root-list,
-.commits-box,
+.commits-list,
 .file-hunks {
   scrollbar-width: thin;
   scrollbar-color: color-mix(in srgb, var(--muted-foreground, #71717a) 40%, transparent) transparent;
@@ -77,7 +77,7 @@ body {
 .scm-section-body::-webkit-scrollbar,
 .empty-root-view::-webkit-scrollbar,
 .root-list::-webkit-scrollbar,
-.commits-box::-webkit-scrollbar,
+.commits-list::-webkit-scrollbar,
 .file-hunks::-webkit-scrollbar {
   width: 6px;
   height: 6px;
@@ -87,7 +87,7 @@ body {
 .scm-section-body::-webkit-scrollbar-track,
 .empty-root-view::-webkit-scrollbar-track,
 .root-list::-webkit-scrollbar-track,
-.commits-box::-webkit-scrollbar-track,
+.commits-list::-webkit-scrollbar-track,
 .file-hunks::-webkit-scrollbar-track {
   background: transparent;
 }
@@ -96,7 +96,7 @@ body {
 .scm-section-body::-webkit-scrollbar-thumb,
 .empty-root-view::-webkit-scrollbar-thumb,
 .root-list::-webkit-scrollbar-thumb,
-.commits-box::-webkit-scrollbar-thumb,
+.commits-list::-webkit-scrollbar-thumb,
 .file-hunks::-webkit-scrollbar-thumb {
   background: color-mix(in srgb, var(--muted-foreground, #71717a) 38%, transparent);
   border-radius: 999px;
@@ -106,7 +106,7 @@ body {
 .scm-section-body::-webkit-scrollbar-thumb:hover,
 .empty-root-view::-webkit-scrollbar-thumb:hover,
 .root-list::-webkit-scrollbar-thumb:hover,
-.commits-box::-webkit-scrollbar-thumb:hover,
+.commits-list::-webkit-scrollbar-thumb:hover,
 .file-hunks::-webkit-scrollbar-thumb:hover {
   background: color-mix(in srgb, var(--muted-foreground, #71717a) 62%, transparent);
 }
@@ -903,35 +903,118 @@ body {
 
 .diff-header {
   flex-shrink: 0;
-  padding: 10px 12px;
+  padding: 8px 12px;
   background: var(--background, #18181b);
   border-bottom: 1px solid var(--border, rgba(128, 128, 128, 0.2));
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 6px;
 }
 
 .commits-box {
   background: var(--secondary, rgba(128, 128, 128, 0.1));
   border: 1px solid var(--border, rgba(128, 128, 128, 0.2));
   border-radius: 5px;
-  padding: 6px 8px;
   display: flex;
   flex-direction: column;
-  gap: 3px;
-  max-height: 155px;
-  overflow-y: auto;
+  overflow: hidden;
 }
 
-.commits-header {
+.commits-box.has-selection {
+  border-color: color-mix(in srgb, var(--primary, #3b82f6) 45%, var(--border, rgba(128, 128, 128, 0.25)));
+}
+
+.commits-bar {
   display: flex;
   align-items: center;
   justify-content: space-between;
+  gap: 6px;
+  height: 26px;
+  min-height: 26px;
+  padding: 0 7px;
+  font-size: 11px;
+  cursor: pointer;
+  user-select: none;
+  flex-wrap: nowrap;
+  transition: background-color 0.12s ease;
+}
+
+.commits-bar:hover {
+  background: var(--card, rgba(255, 255, 255, 0.05));
+}
+
+.commits-bar-left {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  flex-shrink: 0;
+}
+
+.commits-chevron {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 10px;
   font-size: 10px;
   color: var(--muted-foreground, #a1a1aa);
-  padding-bottom: 3px;
-  border-bottom: 1px solid var(--border, rgba(128, 128, 128, 0.16));
-  margin-bottom: 2px;
+}
+
+.commits-bar-title {
+  font-weight: 600;
+  color: var(--foreground, #e4e4e7);
+  white-space: nowrap;
+}
+
+.commits-bar-summary {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 5px;
+  min-width: 0;
+  flex: 1;
+  overflow: hidden;
+  flex-wrap: nowrap;
+}
+
+.commits-bar-summary .commit-sha {
+  min-width: auto;
+}
+
+.commits-bar-summary .commit-msg {
+  flex: 0 1 auto;
+  color: var(--muted-foreground, #a1a1aa);
+}
+
+.commits-bar-meta {
+  font-size: 10.5px;
+  color: var(--muted-foreground, #a1a1aa);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.commits-bar-meta code {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 10px;
+  color: var(--foreground, #e4e4e7);
+}
+
+.commits-clear-btn {
+  flex-shrink: 0;
+  height: 18px;
+  padding: 0 5px;
+}
+
+.commits-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  max-height: 155px;
+  overflow-y: auto;
+  overflow-x: hidden;
+  scrollbar-gutter: stable;
+  padding: 4px;
+  border-top: 1px solid var(--border, rgba(128, 128, 128, 0.16));
 }
 
 .commit-row {
@@ -1009,14 +1092,17 @@ body {
 .file-toolbar {
   display: flex;
   align-items: center;
-  gap: 6px;
-  flex-wrap: wrap;
+  gap: 5px;
+  flex-wrap: nowrap;
+  height: 24px;
+  min-height: 24px;
 }
 
 .file-search {
-  flex: 1;
-  min-width: 120px;
-  padding: 4px 8px;
+  flex: 1 1 80px;
+  min-width: 56px;
+  height: 24px;
+  padding: 2px 7px;
   border-radius: 4px;
   border: 1px solid var(--border, rgba(128, 128, 128, 0.25));
   background: var(--card, rgba(255, 255, 255, 0.03));
@@ -1029,35 +1115,62 @@ body {
 }
 
 .diff-summary-stats {
-  font-size: 11px;
+  font-size: 10.5px;
+  font-variant-numeric: tabular-nums;
   color: var(--muted-foreground, #a1a1aa);
   white-space: nowrap;
+  flex-shrink: 0;
 }
 
 .ctx-control {
   display: inline-flex;
   align-items: center;
+  height: 24px;
   border: 1px solid var(--border, rgba(128, 128, 128, 0.25));
   border-radius: 4px;
   background: var(--card, transparent);
   overflow: hidden;
+  flex-shrink: 0;
 }
 
 .ctx-control .ghost-btn {
   border: none;
   border-radius: 0;
-  padding: 3px 6px;
+  height: 22px;
+  padding: 0 5px;
   font-weight: 600;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
 }
 
 .ctx-label {
-  font-size: 11px;
+  font-size: 10.5px;
+  font-variant-numeric: tabular-nums;
   color: var(--foreground, #e4e4e7);
-  padding: 0 6px;
+  padding: 0 5px;
+  line-height: 22px;
   border-left: 1px solid var(--border, rgba(128, 128, 128, 0.2));
   border-right: 1px solid var(--border, rgba(128, 128, 128, 0.2));
   white-space: nowrap;
   user-select: none;
+}
+
+.toolbar-icon-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  flex-shrink: 0;
+}
+
+.ghost-btn.icon-btn {
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
 }
 
 .ctx-gap-bar {
