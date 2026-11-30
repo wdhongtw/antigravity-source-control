@@ -1868,7 +1868,6 @@
         state.renderedFileRows.set(f.path, fileRows);
 
         const stateBadges = [];
-        const cardActions = [];
         const ds = f.dirtyState;
 
         const fileQueuedCommentsCount = state.reviewComments.filter(
@@ -1890,20 +1889,6 @@
           if (ds.untracked) {
             stateBadges.push(
               '<span class="status-pill inherited">untracked</span>'
-            );
-          }
-
-          if (ds.unstaged || ds.untracked) {
-            cardActions.push(
-              `<button type="button" class="row-btn" data-action="stage-file" data-file="${esc(f.path)}" title="Stage file">+ Stage</button>`
-            );
-            cardActions.push(
-              `<button type="button" class="row-btn danger" data-action="prompt-discard-file" data-file="${esc(f.path)}" data-untracked="${ds.untracked ? '1' : '0'}" title="Discard changes">Discard</button>`
-            );
-          }
-          if (ds.staged) {
-            cardActions.push(
-              `<button type="button" class="row-btn" data-action="unstage-file" data-file="${esc(f.path)}" title="Unstage file">&#8722; Unstage</button>`
             );
           }
         }
@@ -1981,7 +1966,6 @@
                 ${stateBadges.join('')}
                 <span class="stat-add">+${f.additions}</span>
                 <span class="stat-del">-${f.deletions}</span>
-                ${cardActions.join('')}
                 <button type="button" class="row-btn comment-btn" data-action="comment-file" data-file="${esc(f.path)}" title="Add a review comment on this file diff to Chat">💬 Comment</button>
                 <button type="button" class="row-btn" data-action="copy-diff-link" data-file="${esc(f.path)}" title="Copy clickable Markdown diff pill for this file">🔗 Link</button>
                 <button type="button" class="row-btn" data-action="copy-path" data-path="${esc(f.path)}" title="Copy relative path">Copy</button>
