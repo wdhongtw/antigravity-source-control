@@ -3040,10 +3040,24 @@
     const toggleFileHdr = e.target.closest('[data-toggle-file]');
     if (toggleFileHdr) {
       const fp = toggleFileHdr.dataset.toggleFile;
-      if (state.collapsedFiles.has(fp)) state.collapsedFiles.delete(fp);
-      else state.collapsedFiles.add(fp);
+      const collapsing = !state.collapsedFiles.has(fp);
+      if (collapsing) state.collapsedFiles.add(fp);
+      else state.collapsedFiles.delete(fp);
       const wt = getActiveRoot();
       if (wt) renderDiffFiles(wt);
+      if (collapsing) {
+        const cardEl = document.querySelector(
+          `[data-file-card="${CSS.escape(fp)}"]`
+        );
+        const containerEl = $('diff-container');
+        if (cardEl && containerEl) {
+          const cardRect = cardEl.getBoundingClientRect();
+          const contRect = containerEl.getBoundingClientRect();
+          if (cardRect.top < contRect.top) {
+            cardEl.scrollIntoView({ behavior: 'auto', block: 'start' });
+          }
+        }
+      }
       return;
     }
   });
