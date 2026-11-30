@@ -21,19 +21,24 @@ import {
   getRepositoryDiff,
   getRepositoryFileLines,
   inspectGitRepository,
+  invalidateRepositoryCaches,
+  listRepositoryBaseRefs,
   parseCommitGpgStatus,
   parseDiffAnchorUri,
   parseDiffLineRange,
   parsePorcelainZStatus,
+  resolveDefaultBaseRef,
   resolveScopedGitPath,
   stageChanges,
   unstageChanges,
+  verifyGitCommitRef,
 } from '../lib/git_service.mjs';
 import {
   extractGitStepAction,
   findEnclosingGitRoot,
   getSessionRepoState,
   normalizeRepoPath,
+  setSessionRepoBaseRef,
 } from '../lib/session_repos.mjs';
 import { sendConversationMessage } from '../lib/sidecar_http.mjs';
 import { handleToolCall } from '../mcp/git_mcp.mjs';
@@ -661,6 +666,177 @@ test('formatDiffReviewMessage and sendConversationMessage synthesize and dispatc
     'conv-review-123',
     batchRes.markdown,
   ]);
+});
+
+test('resolveDefaultBaseRef, listRepositoryBaseRefs, verifyGitCommitRef, setSessionRepoBaseRef, and dual commit stacks', async () => {
+  const tempRoot = mkdtempSync(join(tmpdir(), 'sc-baseref-'));
+  try {
+    // 1. origin/HEAD pointing to non-standard default branch (develop)
+    const bareRemote = join(tempRoot, 'remote.git');
+    const clonedRepo = join(tempRoot, 'cloned-repo');
+    mkdirSync(bareRemote, { recursive: true });
+    execFileSync('git', ['init', '--bare', '-b', 'develop'], {
+      cwd: bareRemote,
+    });
+
+    const seedRepo = join(tempRoot, 'seed-repo');
+    mkdirSync(seedRepo, { recursive: true });
+    execFileSync('git', ['init', '-b', 'develop'], { cwd: seedRepo });
+    execFileSync('git', ['config', 'user.name', 'Test User'], {
+      cwd: seedRepo,
+    });
+    execFileSync('git', ['config', 'user.email', 'test@example.com'], {
+      cwd: seedRepo,
+    });
+    execFileSync('git', ['config', 'commit.gpgsign', 'false'], {
+      cwd: seedRepo,
+    });
+    writeFileSync(join(seedRepo, 'README.md'), '# Develop\n', 'utf-8');
+    execFileSync('git', ['add', '.'], { cwd: seedRepo });
+    execFileSync('git', ['commit', '-m', 'Base commit 1'], { cwd: seedRepo });
+    execFileSync('git', ['tag', 'v0.1.0'], { cwd: seedRepo });
+    writeFileSync(join(seedRepo, 'README.md'), '# Develop v2\n', 'utf-8');
+    execFileSync('git', ['commit', '-am', 'Base commit 2'], { cwd: seedRepo });
+    execFileSync('git', ['remote', 'add', 'origin', bareRemote], {
+      cwd: seedRepo,
+    });
+    execFileSync('git', ['push', '-u', 'origin', 'develop', '--tags'], {
+      cwd: seedRepo,
+    });
+
+    execFileSync('git', ['clone', bareRemote, clonedRepo]);
+    execFileSync('git', ['config', 'user.name', 'Test User'], {
+      cwd: clonedRepo,
+    });
+    execFileSync('git', ['config', 'user.email', 'test@example.com'], {
+      cwd: clonedRepo,
+    });
+    execFileSync('git', ['config', 'commit.gpgsign', 'false'], {
+      cwd: clonedRepo,
+    });
+
+    assert.equal(await resolveDefaultBaseRef(clonedRepo), 'origin/develop');
+
+    // On default branch (0 commits ahead): branchCommits is empty, recentCommits has full history
+    const onBaseDiff = await getRepositoryDiff(clonedRepo, {
+      mode: 'working',
+      baseRef: 'origin/develop',
+    });
+    assert.equal(onBaseDiff.branchCommits.length, 0);
+    assert.equal(onBaseDiff.recentCommits.length, 2);
+    assert.equal(onBaseDiff.commitsScope, 'recent');
+
+    // Create feature branch with 2 commits ahead of origin/develop
+    execFileSync('git', ['checkout', '-b', 'feat/dual-stack'], {
+      cwd: clonedRepo,
+    });
+    writeFileSync(join(clonedRepo, 'feat.txt'), 'step 1\n', 'utf-8');
+    execFileSync('git', ['add', '.'], { cwd: clonedRepo });
+    execFileSync('git', ['commit', '-m', 'Feature commit A'], {
+      cwd: clonedRepo,
+    });
+    writeFileSync(join(clonedRepo, 'feat.txt'), 'step 2\n', 'utf-8');
+    execFileSync('git', ['commit', '-am', 'Feature commit B'], {
+      cwd: clonedRepo,
+    });
+
+    invalidateRepositoryCaches(clonedRepo);
+    const featureDiff = await getRepositoryDiff(clonedRepo, {
+      mode: 'working',
+      baseRef: 'origin/develop',
+    });
+    assert.equal(featureDiff.commitsScope, 'branch');
+    assert.equal(featureDiff.branchCommits.length, 2);
+    assert.equal(featureDiff.branchCommits[0].subject, 'Feature commit B');
+    assert.equal(featureDiff.branchCommits[1].subject, 'Feature commit A');
+    assert.equal(featureDiff.recentCommits.length, 4);
+    assert.equal(featureDiff.recentCommits[2].subject, 'Base commit 2');
+    assert.ok(
+      featureDiff.recentCommits[2].fullSha.startsWith(featureDiff.mergeBase)
+    );
+
+    // Candidate base refs listing & ref verification
+    const refsInfo = await listRepositoryBaseRefs(clonedRepo);
+    assert.equal(refsInfo.defaultBaseRef, 'origin/develop');
+    assert.equal(refsInfo.refs[0].ref, 'origin/develop');
+    assert.ok(refsInfo.refs.some((r) => r.ref === 'feat/dual-stack' && r.kind === 'local'));
+    assert.ok(refsInfo.refs.some((r) => r.ref === 'v0.1.0' && r.kind === 'tag'));
+    assert.ok(!refsInfo.refs.some((r) => r.ref.endsWith('/HEAD')));
+
+    const validRef = await verifyGitCommitRef(clonedRepo, 'v0.1.0');
+    assert.equal(validRef.ok, true);
+    assert.ok(validRef.sha.length >= 40);
+
+    const invalidRef = await verifyGitCommitRef(clonedRepo, 'does-not-exist');
+    assert.equal(invalidRef.ok, false);
+    const injectedRef = await verifyGitCommitRef(clonedRepo, '--all');
+    assert.equal(injectedRef.ok, false);
+
+    // Per-conversation base-ref override persistence and isolation
+    const pluginDataDir = join(tempRoot, 'plugin_data');
+    mkdirSync(pluginDataDir, { recursive: true });
+    const convA = 'conv-base-a';
+    const convB = 'conv-base-b';
+    const metadata = { workspaceUris: [`file://${clonedRepo}`] };
+
+    setSessionRepoBaseRef(convA, clonedRepo, 'v0.1.0', { pluginDataDir });
+
+    const stateA = await getSessionRepoState(convA, null, {
+      pluginDataDir,
+      metadata,
+    });
+    const repoA = stateA.repositories.find((r) => r.path === clonedRepo);
+    assert.equal(repoA.baseRef, 'v0.1.0');
+    assert.equal(repoA.baseRefOverridden, true);
+
+    const inspectedA = await inspectGitRepository(repoA);
+    assert.equal(inspectedA.baseRef, 'v0.1.0');
+    assert.equal(inspectedA.defaultBaseRef, 'origin/develop');
+    assert.equal(inspectedA.baseRefOverridden, true);
+    assert.equal(inspectedA.aheadCount, 3);
+
+    // Separate conversation remains unaffected (auto-detected)
+    const stateB = await getSessionRepoState(convB, null, {
+      pluginDataDir,
+      metadata,
+    });
+    const repoB = stateB.repositories.find((r) => r.path === clonedRepo);
+    assert.equal(repoB.baseRef, '');
+    assert.equal(repoB.baseRefOverridden, false);
+
+    // Clearing override reverts back to Auto
+    setSessionRepoBaseRef(convA, clonedRepo, '', { pluginDataDir });
+    const stateACleared = await getSessionRepoState(convA, null, {
+      pluginDataDir,
+      metadata,
+    });
+    const repoACleared = stateACleared.repositories.find(
+      (r) => r.path === clonedRepo
+    );
+    assert.equal(repoACleared.baseRef, '');
+    assert.equal(repoACleared.baseRefOverridden, false);
+
+    // 2. Fallback to `trunk` when no origin/HEAD, main, or master exists
+    const trunkRepo = join(tempRoot, 'trunk-repo');
+    mkdirSync(trunkRepo, { recursive: true });
+    execFileSync('git', ['init', '-b', 'trunk'], { cwd: trunkRepo });
+    execFileSync('git', ['config', 'user.name', 'Test User'], {
+      cwd: trunkRepo,
+    });
+    execFileSync('git', ['config', 'user.email', 'test@example.com'], {
+      cwd: trunkRepo,
+    });
+    execFileSync('git', ['config', 'commit.gpgsign', 'false'], {
+      cwd: trunkRepo,
+    });
+    writeFileSync(join(trunkRepo, 'a.txt'), 'hi\n', 'utf-8');
+    execFileSync('git', ['add', '.'], { cwd: trunkRepo });
+    execFileSync('git', ['commit', '-m', 'Initial trunk'], { cwd: trunkRepo });
+
+    assert.equal(await resolveDefaultBaseRef(trunkRepo), 'trunk');
+  } finally {
+    rmSync(tempRoot, { recursive: true, force: true });
+  }
 });
 
 test('plugin manifests, rule frontmatter, skill frontmatter, and MCP eager tools are valid and aligned', () => {

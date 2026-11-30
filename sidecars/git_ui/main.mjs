@@ -17,12 +17,18 @@ import {
   getRepositoryDiff,
   getRepositoryFileLines,
   inspectGitRepository,
+  invalidateRepositoryCaches,
+  listRepositoryBaseRefs,
   normalizeDiffRevSpec,
   resolveRepositoryFromQuery,
   stageChanges,
   unstageChanges,
+  verifyGitCommitRef,
 } from '../../lib/git_service.mjs';
-import { getSessionRepoState } from '../../lib/session_repos.mjs';
+import {
+  getSessionRepoState,
+  setSessionRepoBaseRef,
+} from '../../lib/session_repos.mjs';
 import { HttpResponse, RawSidecarServer } from '../../lib/sidecar_http.mjs';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
@@ -215,6 +221,56 @@ app.api(
     });
   },
   'GET'
+);
+
+app.api(
+  '/api/refs',
+  async (data) => {
+    return await listRepositoryBaseRefs(data.path || '');
+  },
+  'GET'
+);
+
+app.api(
+  '/api/base-ref',
+  async (data) => {
+    const conversationId = String(data.conversationId || '').trim();
+    const targetPath = String(data.path || '').trim();
+    const baseRef = String(data.baseRef || '').trim();
+    if (!targetPath) {
+      return new HttpResponse(JSON.stringify({ error: 'path is required' }), {
+        status: 400,
+        contentType: 'application/json; charset=utf-8',
+      });
+    }
+    if (baseRef) {
+      const check = await verifyGitCommitRef(targetPath, baseRef);
+      if (!check.ok) {
+        return new HttpResponse(
+          JSON.stringify({ error: check.error || 'Invalid Git ref' }),
+          {
+            status: 400,
+            contentType: 'application/json; charset=utf-8',
+          }
+        );
+      }
+    }
+    let persisted = null;
+    if (conversationId) {
+      persisted = setSessionRepoBaseRef(conversationId, targetPath, baseRef);
+    }
+    invalidateRepositoryCaches(targetPath);
+    const refsInfo = await listRepositoryBaseRefs(targetPath);
+    return {
+      ok: true,
+      path: persisted?.path || targetPath,
+      baseRef,
+      effectiveBaseRef: baseRef || refsInfo.defaultBaseRef || 'HEAD',
+      defaultBaseRef: refsInfo.defaultBaseRef || 'HEAD',
+      baseRefOverridden: Boolean(baseRef),
+    };
+  },
+  'POST'
 );
 
 app.api(
