@@ -1,9 +1,6 @@
 {
   "command": "node",
   "args": ["main.mjs"],
-  "env": {
-    "PLUGIN_DATA": "${PLUGIN_DATA}"
-  },
   "restart_policy": "always",
   "display_name": "Source Control",
   "description": "IDE-style Git source control, worktree inspector, staging and commit workflow, and live unified diff viewer",
