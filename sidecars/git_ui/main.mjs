@@ -34,6 +34,7 @@ import { HttpResponse, RawSidecarServer } from '../../lib/sidecar_http.mjs';
 const __dirname = dirname(fileURLToPath(import.meta.url));
 
 const STATIC_ASSETS = {
+  '/icons.js': ['icons.js', 'application/javascript; charset=utf-8'],
   '/styles.css': ['styles.css', 'text/css; charset=utf-8'],
   '/app.js': ['app.js', 'application/javascript; charset=utf-8'],
 };

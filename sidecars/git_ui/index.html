@@ -19,7 +19,7 @@
         disabled
       >
         <span class="root-toggle-left">
-          <span id="root-toggle-chevron" class="root-toggle-chevron hidden" aria-hidden="true">&#9656;</span>
+          <span id="root-toggle-chevron" class="root-toggle-chevron hidden" aria-hidden="true" data-icon="chevron-right" data-size="12"></span>
           <span class="root-selector-label">
             Repositories
             <span id="count-roots" class="badge-count">0</span>
@@ -51,7 +51,7 @@
             aria-controls="scm-section-body"
           >
             <span class="scm-toggle-left">
-              <span id="scm-toggle-chevron" class="scm-toggle-chevron" aria-hidden="true">&#9656;</span>
+              <span id="scm-toggle-chevron" class="scm-toggle-chevron" aria-hidden="true" data-icon="chevron-right" data-size="12"></span>
               <span class="scm-toggle-title">Commit &amp; Changes</span>
               <span id="scm-total-count" class="badge-count">0</span>
             </span>
@@ -124,20 +124,16 @@
                 <input id="file-filter" type="search" class="file-search" placeholder="Filter files…" autocomplete="off">
                 <span id="diff-summary-stats" class="diff-summary-stats"></span>
                 <div class="ctx-control" title="Surrounding diff context lines (git diff -U)">
-                  <button id="btn-ctx-shrink" type="button" class="ghost-btn sm" title="Shrink surrounding context lines">&#8722;</button>
+                  <button id="btn-ctx-shrink" type="button" class="ghost-btn sm" title="Shrink surrounding context lines" aria-label="Shrink surrounding context lines"><span data-icon="minus" data-size="11"></span></button>
                   <span id="ctx-label" class="ctx-label">3 ctx</span>
-                  <button id="btn-ctx-expand" type="button" class="ghost-btn sm" title="Expand surrounding context lines">+</button>
+                  <button id="btn-ctx-expand" type="button" class="ghost-btn sm" title="Expand surrounding context lines" aria-label="Expand surrounding context lines"><span data-icon="plus" data-size="11"></span></button>
                 </div>
                 <div class="toolbar-icon-group">
                   <button id="btn-expand-all" type="button" class="ghost-btn icon-btn" title="Expand all files" aria-label="Expand all files">
-                    <svg width="13" height="13" viewBox="0 0 16 16" fill="none" aria-hidden="true">
-                      <path d="M4.5 6.25 8 2.75l3.5 3.5M4.5 9.75 8 13.25l3.5-3.5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
-                    </svg>
+                    <span data-icon="expand-all" data-size="13"></span>
                   </button>
                   <button id="btn-collapse-all" type="button" class="ghost-btn icon-btn" title="Collapse all files" aria-label="Collapse all files">
-                    <svg width="13" height="13" viewBox="0 0 16 16" fill="none" aria-hidden="true">
-                      <path d="M4.5 3.25 8 6.75l3.5-3.5M4.5 12.75 8 9.25l3.5 3.5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
-                    </svg>
+                    <span data-icon="collapse-all" data-size="13"></span>
                   </button>
                 </div>
               </div>
@@ -150,9 +146,7 @@
     </main>
 
     <div id="selection-quote-pill" class="selection-quote-pill hidden" role="button" tabindex="0" title="Quote selected diff lines and add a review comment">
-      <svg width="12" height="12" viewBox="0 0 16 16" fill="none" aria-hidden="true">
-        <path d="M2.5 3.5h11a1 1 0 0 1 1 1v6a1 1 0 0 1-1 1H6l-3.5 2.5v-2.5h0a1 1 0 0 1-1-1v-6a1 1 0 0 1 1-1Z" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/>
-      </svg>
+      <span data-icon="comment" data-size="12"></span>
       <span>Comment on Selection</span>
     </div>
     <div id="review-batch-bar" class="review-batch-bar hidden" role="region" aria-label="Queued diff review comments"></div>
@@ -161,6 +155,7 @@
     <div id="review-modal" class="review-modal-backdrop hidden" role="dialog" aria-modal="true" aria-label="Review batch summary"></div>
     <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
   </div>
+  <script src="/icons.js"></script>
   <script src="/app.js"></script>
 </body>
 </html>

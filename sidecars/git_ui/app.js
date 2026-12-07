@@ -16,6 +16,8 @@
   const POLL_INTERVAL_MS = 4000;
   const CONTEXT_STEPS = [0, 1, 3, 8, 20, 50, 10000];
   const $ = (id) => document.getElementById(id);
+  const iconSvg = (name, size = 14, className = '') =>
+    window.SCIcons?.svg(name, { size, className }) || '';
 
   const state = {
     conversationId: '',
@@ -303,7 +305,7 @@
   function renderCommitGpgSlotHtml(c) {
     if (c?.gpgVerified) {
       const tip = formatGpgTooltip(c);
-      return `<span class="commit-gpg-slot verified" title="${esc(tip)}"><svg width="11" height="11" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M8 1.5L2.5 3.8v4.2c0 3.6 2.3 6.2 5.5 7 3.2-.8 5.5-3.4 5.5-7V3.8L8 1.5z" stroke="currentColor" stroke-width="1.35" stroke-linejoin="round"/><path d="M5.5 8.1l1.7 1.7 3.5-3.6" stroke="currentColor" stroke-width="1.45" stroke-linecap="round" stroke-linejoin="round"/></svg></span>`;
+      return `<span class="commit-gpg-slot verified" title="${esc(tip)}">${iconSvg('shield-check', 11)}</span>`;
     }
     const tipAttr = c?.gpgSigned ? ` title="${esc(formatGpgTooltip(c))}"` : '';
     return `<span class="commit-gpg-slot unsigned"${tipAttr}><span class="commit-dot" aria-hidden="true"></span></span>`;
@@ -316,23 +318,14 @@
     path = '',
     hintHtml = '',
   }) {
-    const iconSvg =
+    const iconHtml =
       variant === 'warn'
-        ? `<svg width="18" height="18" viewBox="0 0 16 16" fill="none" aria-hidden="true">
-            <path d="M8 2.2 14 13H2L8 2.2Z" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/>
-            <path d="M8 6.2v3.2" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/>
-            <circle cx="8" cy="11.2" r="0.75" fill="currentColor"/>
-          </svg>`
-        : `<svg width="18" height="18" viewBox="0 0 16 16" fill="none" aria-hidden="true">
-            <circle cx="4.5" cy="3.5" r="1.6" stroke="currentColor" stroke-width="1.4"/>
-            <circle cx="4.5" cy="12.5" r="1.6" stroke="currentColor" stroke-width="1.4"/>
-            <circle cx="11.5" cy="6.5" r="1.6" stroke="currentColor" stroke-width="1.4"/>
-            <path d="M4.5 5.1v5.8M11.5 8.1c0 2-2.2 2.9-7 2.9" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/>
-          </svg>`;
+        ? iconSvg('alert-triangle', 18)
+        : iconSvg('git-branch', 18);
 
     return `
       <div class="empty-view-card">
-        <div class="empty-view-icon${variant === 'warn' ? ' warn' : ''}">${iconSvg}</div>
+        <div class="empty-view-icon${variant === 'warn' ? ' warn' : ''}">${iconHtml}</div>
         ${title ? `<div class="empty-view-title">${esc(title)}</div>` : ''}
         ${description ? `<div class="empty-view-desc">${esc(description)}</div>` : ''}
         ${path ? `<code class="empty-view-path">${esc(path)}</code>` : ''}
@@ -370,7 +363,10 @@
     }
     if (chevronEl) {
       chevronEl.classList.toggle('hidden', !canExpand);
-      chevronEl.innerHTML = expanded ? '&#9662;' : '&#9656;';
+      chevronEl.innerHTML = iconSvg(
+        expanded ? 'chevron-down' : 'chevron-right',
+        12
+      );
     }
     listWrapEl?.classList.toggle('hidden', !expanded);
 
@@ -477,11 +473,12 @@
                 ${r.headRelTime ? `<span class="root-time">${esc(r.headRelTime)}</span>` : ''}
                 <button
                   type="button"
-                  class="row-btn"
+                  class="row-btn icon-only"
                   data-action="copy-root-path"
                   data-path="${esc(r.path)}"
                   title="Copy repository path (${esc(r.displayPath)})"
-                >Copy</button>
+                  aria-label="Copy repository path"
+                >${iconSvg('copy', 12)}</button>
               </div>
             </div>
           </div>`;
@@ -609,14 +606,14 @@
     const actions =
       section === 'staged'
         ? `
-          <button type="button" class="row-btn" data-action="open-file" data-path="${esc(absPath)}" title="Open in native File Preview">Open</button>
-          <button type="button" class="row-btn" data-action="copy-path" data-path="${esc(item.path)}" title="Copy relative path">Copy</button>
-          <button type="button" class="row-btn" data-action="unstage-file" data-file="${esc(item.path)}" title="Unstage file">&#8722; Unstage</button>`
+          <button type="button" class="row-btn icon-only" data-action="open-file" data-path="${esc(absPath)}" title="Open in native File Preview" aria-label="Open in native File Preview">${iconSvg('open-file', 12)}</button>
+          <button type="button" class="row-btn icon-only" data-action="copy-path" data-path="${esc(item.path)}" title="Copy relative path" aria-label="Copy relative path">${iconSvg('copy', 12)}</button>
+          <button type="button" class="row-btn icon-only" data-action="unstage-file" data-file="${esc(item.path)}" title="Unstage file" aria-label="Unstage file">${iconSvg('minus', 12)}</button>`
         : `
-          <button type="button" class="row-btn" data-action="open-file" data-path="${esc(absPath)}" title="Open in native File Preview">Open</button>
-          <button type="button" class="row-btn" data-action="copy-path" data-path="${esc(item.path)}" title="Copy relative path">Copy</button>
-          <button type="button" class="row-btn danger" data-action="prompt-discard-file" data-file="${esc(item.path)}" data-untracked="${item.isUntracked ? '1' : '0'}" title="Discard changes">Discard</button>
-          <button type="button" class="row-btn" data-action="stage-file" data-file="${esc(item.path)}" title="Stage file">+ Stage</button>`;
+          <button type="button" class="row-btn icon-only" data-action="open-file" data-path="${esc(absPath)}" title="Open in native File Preview" aria-label="Open in native File Preview">${iconSvg('open-file', 12)}</button>
+          <button type="button" class="row-btn icon-only" data-action="copy-path" data-path="${esc(item.path)}" title="Copy relative path" aria-label="Copy relative path">${iconSvg('copy', 12)}</button>
+          <button type="button" class="row-btn icon-only danger" data-action="prompt-discard-file" data-file="${esc(item.path)}" data-untracked="${item.isUntracked ? '1' : '0'}" title="Discard changes" aria-label="Discard changes">${iconSvg('undo', 12)}</button>
+          <button type="button" class="row-btn icon-only" data-action="stage-file" data-file="${esc(item.path)}" title="Stage file" aria-label="Stage file">${iconSvg('plus', 12)}</button>`;
 
     return `
       <div
@@ -652,7 +649,10 @@
 
     toggleBtn?.setAttribute('aria-expanded', state.scmExpanded ? 'true' : 'false');
     if (chevronEl) {
-      chevronEl.innerHTML = state.scmExpanded ? '&#9662;' : '&#9656;';
+      chevronEl.innerHTML = iconSvg(
+        state.scmExpanded ? 'chevron-down' : 'chevron-right',
+        12
+      );
     }
     if (totalCountEl) {
       totalCountEl.textContent = String(totalDirty);
@@ -735,12 +735,12 @@
         <div class="changes-group">
           <div class="changes-group-header" data-toggle-group="staged">
             <div class="changes-group-title">
-              <span>${collapsed ? '&#9656;' : '&#9662;'}</span>
+              <span class="changes-group-chevron" aria-hidden="true">${iconSvg(collapsed ? 'chevron-right' : 'chevron-down', 11)}</span>
               <span>Staged Changes</span>
               <span class="badge-count">${stagedList.length}</span>
             </div>
             <div class="changes-group-actions">
-              <button type="button" class="row-btn" data-action="unstage-all" title="Unstage all staged changes">&#8722; Unstage All</button>
+              <button type="button" class="row-btn icon-only" data-action="unstage-all" title="Unstage all staged changes" aria-label="Unstage all staged changes">${iconSvg('minus', 12)}</button>
             </div>
           </div>
           ${rows}
@@ -758,13 +758,13 @@
         <div class="changes-group">
           <div class="changes-group-header" data-toggle-group="unstaged">
             <div class="changes-group-title">
-              <span>${collapsed ? '&#9656;' : '&#9662;'}</span>
+              <span class="changes-group-chevron" aria-hidden="true">${iconSvg(collapsed ? 'chevron-right' : 'chevron-down', 11)}</span>
               <span>Changes</span>
               <span class="badge-count">${unstagedList.length}</span>
             </div>
             <div class="changes-group-actions">
-              <button type="button" class="row-btn danger" data-action="prompt-discard-all" title="Discard all unstaged changes">Discard All</button>
-              <button type="button" class="row-btn" data-action="stage-all" title="Stage all changes">+ Stage All</button>
+              <button type="button" class="row-btn icon-only danger" data-action="prompt-discard-all" title="Discard all unstaged changes" aria-label="Discard all unstaged changes">${iconSvg('undo', 12)}</button>
+              <button type="button" class="row-btn icon-only" data-action="stage-all" title="Stage all changes" aria-label="Stage all changes">${iconSvg('plus', 12)}</button>
             </div>
           </div>
           ${rows}
@@ -1359,8 +1359,9 @@
     const queueBtnLabel = isEditing
       ? 'Save in Batch'
       : queuedCount > 0
-        ? `+ Add to Batch (${queuedCount})`
-        : '+ Add to Batch';
+        ? `Add to Batch (${queuedCount})`
+        : 'Add to Batch';
+    const queueBtnIcon = isEditing ? '' : iconSvg('plus', 11);
 
     return `
       <div class="diff-comment-box" data-comment-draft-box="1">
@@ -1369,7 +1370,7 @@
             <span class="diff-comment-badge">${isEditing ? 'Edit Review Comment' : 'Review Comment'}</span>
             <span class="diff-comment-target"><code>${esc(filePath)}</code> · <strong>${esc(meta.rangeLabel)}</strong></span>
             <span class="diff-comment-mode-pill">${esc(modeLabel)}</span>
-            <button type="button" class="row-btn" data-action="copy-comment-diff-link" title="Copy clickable Markdown diff pill for this line range">🔗 Copy Pill</button>
+            <button type="button" class="row-btn icon-only" data-action="copy-comment-diff-link" title="Copy clickable Markdown diff pill for this line range" aria-label="Copy clickable Markdown diff pill">${iconSvg('link', 12)}</button>
           </div>
           <span class="diff-comment-hint">Shift+Click or drag line numbers to select range</span>
         </div>
@@ -1384,8 +1385,8 @@
           <span class="diff-comment-subhint">Posts a structured diff review message with clickable <code>sidecar://</code> anchors to Chat</span>
           <div class="diff-comment-btns">
             <button type="button" class="ghost-btn sm" data-action="cancel-diff-comment">Cancel</button>
-            <button type="button" class="ghost-btn sm" data-action="queue-diff-comment" title="Queue this comment in the Review Batch so you can add more comments before sending (Alt+Enter)">${esc(queueBtnLabel)}</button>
-            <button type="button" class="ghost-btn sm primary" data-action="send-diff-comment-now" title="Send diff review message directly to the active conversation now (Ctrl+Enter)">${esc(sendBtnLabel)}</button>
+            <button type="button" class="ghost-btn sm" data-action="queue-diff-comment" title="Queue this comment in the Review Batch so you can add more comments before sending (Alt+Enter)">${queueBtnIcon}<span>${esc(queueBtnLabel)}</span></button>
+            <button type="button" class="ghost-btn sm primary" data-action="send-diff-comment-now" title="Send diff review message directly to the active conversation now (Ctrl+Enter)">${iconSvg('send', 11)}<span>${esc(sendBtnLabel)}</span></button>
           </div>
         </div>
       </div>`;
@@ -1401,9 +1402,9 @@
             <span class="diff-staged-range">${esc(c.modeLabel)}</span>
           </div>
           <div class="diff-staged-actions">
-            <button type="button" class="row-btn" data-action="edit-queued-comment" data-comment-id="${esc(c.id)}" title="Edit this queued review comment">Edit</button>
-            <button type="button" class="row-btn" data-action="send-single-queued-comment" data-comment-id="${esc(c.id)}" title="Send just this comment to the conversation now">Send Now</button>
-            <button type="button" class="row-btn danger" data-action="remove-queued-comment" data-comment-id="${esc(c.id)}" title="Remove from review batch">Remove</button>
+            <button type="button" class="row-btn icon-only" data-action="edit-queued-comment" data-comment-id="${esc(c.id)}" title="Edit this queued review comment" aria-label="Edit queued review comment">${iconSvg('pencil', 12)}</button>
+            <button type="button" class="row-btn icon-only" data-action="send-single-queued-comment" data-comment-id="${esc(c.id)}" title="Send just this comment to the conversation now" aria-label="Send comment now">${iconSvg('send', 12)}</button>
+            <button type="button" class="row-btn icon-only danger" data-action="remove-queued-comment" data-comment-id="${esc(c.id)}" title="Remove from review batch" aria-label="Remove from review batch">${iconSvg('trash', 12)}</button>
           </div>
         </div>
         <div class="diff-staged-comment-body">${esc(c.text)}</div>
@@ -1426,7 +1427,7 @@
     setHtmlIfChanged(
       barEl,
       `<div class="review-batch-left">
-        <span class="review-batch-badge">💬 ${count} Queued</span>
+        <span class="review-batch-badge">${iconSvg('comment', 11)}<span>${count} Queued</span></span>
         <span class="review-batch-info">Review comment${count === 1 ? '' : 's'} across ${esc(filesLabel)}</span>
       </div>
       <div class="review-batch-actions">
@@ -1464,8 +1465,8 @@
               </button>
             </div>
             <div class="diff-staged-actions">
-              <button type="button" class="row-btn" data-action="copy-queued-pill" data-comment-id="${esc(c.id)}" title="Copy clickable Markdown diff pill">🔗 Pill</button>
-              <button type="button" class="row-btn danger" data-action="remove-queued-comment" data-comment-id="${esc(c.id)}" title="Remove comment">Remove</button>
+              <button type="button" class="row-btn icon-only" data-action="copy-queued-pill" data-comment-id="${esc(c.id)}" title="Copy clickable Markdown diff pill" aria-label="Copy clickable Markdown diff pill">${iconSvg('link', 12)}</button>
+              <button type="button" class="row-btn icon-only danger" data-action="remove-queued-comment" data-comment-id="${esc(c.id)}" title="Remove comment" aria-label="Remove comment">${iconSvg('trash', 12)}</button>
             </div>
           </div>
           ${c.quotePreview ? `<pre class="diff-comment-quote">${esc(c.quotePreview)}</pre>` : ''}
@@ -1482,7 +1483,7 @@
           <div class="review-modal-title">
             <span>Submit Diff Review (${count} comment${count === 1 ? '' : 's'})</span>
           </div>
-          <button type="button" class="row-btn" data-action="close-review-modal" title="Close (Esc)">✕</button>
+          <button type="button" class="row-btn icon-only" data-action="close-review-modal" title="Close (Esc)" aria-label="Close">${iconSvg('x', 12)}</button>
         </div>
         <div class="review-modal-body">
           <label class="review-summary-label" for="review-summary-input">Overall Review Summary / Instructions (optional)</label>
@@ -1495,7 +1496,7 @@
           <div class="review-modal-list">${itemsHtml}</div>
         </div>
         <div class="review-modal-footer">
-          <button type="button" class="ghost-btn sm" data-action="copy-review-markdown" title="Copy formatted Markdown review to clipboard">📋 Copy Markdown</button>
+          <button type="button" class="ghost-btn sm" data-action="copy-review-markdown" title="Copy formatted Markdown review to clipboard">${iconSvg('clipboard', 12)}<span>Copy Markdown</span></button>
           <div class="review-modal-footer-right">
             <button type="button" class="ghost-btn sm" data-action="close-review-modal">Cancel</button>
             <button type="button" class="ghost-btn sm primary" data-action="submit-review-batch" ${state.sendingReview ? 'disabled' : ''}>${state.sendingReview ? 'Sending…' : `Send Review to Chat (${count})`}</button>
@@ -1661,8 +1662,8 @@
         <div class="ctx-gap-bar" data-gap-file="${esc(f.path)}" data-gap-idx="${gapIdx}">
           <span class="ctx-gap-info">⋯ Below last hunk (line ${gapNewStart}+)</span>
           <div class="ctx-gap-actions">
-            <button type="button" class="ctx-gap-btn" data-gap-action="down" title="Expand 10 lines below last hunk">+10 ↓</button>
-            <button type="button" class="ctx-gap-btn" data-gap-action="all" title="Expand all remaining lines to end of file">All ↓</button>
+            <button type="button" class="ctx-gap-btn" data-gap-action="down" title="Expand 10 lines below last hunk">${iconSvg('arrow-down', 10)}<span>+10</span></button>
+            <button type="button" class="ctx-gap-btn" data-gap-action="all" title="Expand all remaining lines to end of file">${iconSvg('arrow-down', 10)}<span>All</span></button>
           </div>
         </div>`;
     }
@@ -1705,18 +1706,18 @@
     if (hiddenCount > 0) {
       if (isFirst) {
         btns.push(
-          '<button type="button" class="ctx-gap-btn" data-gap-action="up" title="Expand 10 lines above hunk">+10 ↑</button>'
+          `<button type="button" class="ctx-gap-btn" data-gap-action="up" title="Expand 10 lines above hunk">${iconSvg('arrow-up', 10)}<span>+10</span></button>`
         );
       } else if (isLast) {
         btns.push(
-          '<button type="button" class="ctx-gap-btn" data-gap-action="down" title="Expand 10 lines below hunk">+10 ↓</button>'
+          `<button type="button" class="ctx-gap-btn" data-gap-action="down" title="Expand 10 lines below hunk">${iconSvg('arrow-down', 10)}<span>+10</span></button>`
         );
       } else {
         btns.push(
-          '<button type="button" class="ctx-gap-btn" data-gap-action="down" title="Expand 10 lines downward from previous hunk">+10 ↓</button>'
+          `<button type="button" class="ctx-gap-btn" data-gap-action="down" title="Expand 10 lines downward from previous hunk">${iconSvg('arrow-down', 10)}<span>+10</span></button>`
         );
         btns.push(
-          '<button type="button" class="ctx-gap-btn" data-gap-action="up" title="Expand 10 lines upward from next hunk">+10 ↑</button>'
+          `<button type="button" class="ctx-gap-btn" data-gap-action="up" title="Expand 10 lines upward from next hunk">${iconSvg('arrow-up', 10)}<span>+10</span></button>`
         );
       }
       if (hiddenCount > 10 || (!isFirst && !isLast)) {
@@ -1727,7 +1728,7 @@
     }
     if (expandedCount > 0) {
       btns.push(
-        '<button type="button" class="ctx-gap-btn" data-gap-action="shrink" title="Shrink 10 expanded context lines">&#8722;10</button>'
+        `<button type="button" class="ctx-gap-btn" data-gap-action="shrink" title="Shrink 10 expanded context lines">${iconSvg('minus', 10)}<span>10</span></button>`
       );
       btns.push(
         '<button type="button" class="ctx-gap-btn" data-gap-action="reset" title="Collapse expanded context lines in this section">Reset</button>'
@@ -1982,7 +1983,7 @@
             <span class="review-modal-title">Compare Base Branch</span>
             <span class="base-ref-subtitle">Saved for this conversation</span>
           </div>
-          <button type="button" class="row-btn" data-action="close-base-ref-modal" title="Close (Esc)">&#10005;</button>
+          <button type="button" class="row-btn icon-only" data-action="close-base-ref-modal" title="Close (Esc)" aria-label="Close">${iconSvg('x', 12)}</button>
         </div>
         <div class="review-modal-body">
           <input
@@ -2134,7 +2135,7 @@
           >
             <span class="base-ref-btn-prefix">vs</span>
             <span class="base-ref-btn-name">${esc(baseRef)}</span>
-            <span class="base-ref-btn-caret" aria-hidden="true">&#9662;</span>
+            <span class="base-ref-btn-caret" aria-hidden="true">${iconSvg('chevron-down', 11)}</span>
           </button>`
         );
       }
@@ -2247,7 +2248,7 @@
           title="${esc(barTooltip)}"
         >
           <span class="commits-bar-left">
-            <span class="commits-chevron" aria-hidden="true">${expanded ? '&#9662;' : '&#9656;'}</span>
+            <span class="commits-chevron" aria-hidden="true">${iconSvg(expanded ? 'chevron-down' : 'chevron-right', 11)}</span>
             <span class="commits-bar-title">${barTitleText}</span>
             <span class="badge-count">${activeCommits.length}</span>
           </span>
@@ -2265,7 +2266,7 @@
               data-stack-target="all"
               title="Cumulative diff of all commits ahead of ${esc(baseRef)}${workingCount > 0 ? ' plus uncommitted changes' : ''}"
             >
-              <span class="stack-icon-slot" aria-hidden="true">&Sigma;</span>
+              <span class="stack-icon-slot" aria-hidden="true">${iconSvg('layers', 12)}</span>
               <span class="stack-special-label">All vs ${esc(baseRef)}</span>
               <span class="stack-special-meta">${branchCommits.length} commit${branchCommits.length === 1 ? '' : 's'}${workingCount > 0 ? ' + uncommitted' : ''}</span>
             </div>`);
@@ -2279,7 +2280,7 @@
               data-stack-target="working"
               title="Inspect current uncommitted changes (${workingCount} file${workingCount === 1 ? '' : 's'})"
             >
-              <span class="stack-icon-slot uncommitted" aria-hidden="true">&#9679;</span>
+              <span class="stack-icon-slot uncommitted" aria-hidden="true">${iconSvg('circle-dot', 12)}</span>
               <span class="stack-special-label">Uncommitted</span>
               <span class="stack-special-meta">${workingCount} file${workingCount === 1 ? '' : 's'}</span>
             </div>`);
@@ -2393,7 +2394,7 @@
         ).length;
         if (fileQueuedCommentsCount > 0) {
           stateBadges.push(
-            `<span class="status-pill comment-count-pill" title="${fileQueuedCommentsCount} comment(s) queued in Review Batch">${fileQueuedCommentsCount} 💬</span>`
+            `<span class="status-pill comment-count-pill" title="${fileQueuedCommentsCount} comment(s) queued in Review Batch">${iconSvg('comment', 10)}<span>${fileQueuedCommentsCount}</span></span>`
           );
         }
 
@@ -2476,7 +2477,7 @@
           <div class="file-card${isFocusedCard ? ' focused-card' : ''}" data-file-card="${esc(f.path)}">
             <div class="file-card-header" data-toggle-file="${esc(f.path)}">
               <div class="file-card-left">
-                <span>${collapsed ? '&#9656;' : '&#9662;'}</span>
+                <span class="file-card-chevron" aria-hidden="true">${iconSvg(collapsed ? 'chevron-right' : 'chevron-down', 11)}</span>
                 <span class="file-status st-${esc(f.status)}">${esc(statusLabel)}</span>
                 <span class="file-path" title="${esc(pathLabel)}">${esc(pathLabel)}</span>
               </div>
@@ -2484,10 +2485,10 @@
                 ${stateBadges.join('')}
                 <span class="stat-add">+${f.additions}</span>
                 <span class="stat-del">-${f.deletions}</span>
-                <button type="button" class="row-btn comment-btn" data-action="comment-file" data-file="${esc(f.path)}" title="Add a review comment on this file diff to Chat">💬 Comment</button>
-                <button type="button" class="row-btn" data-action="copy-diff-link" data-file="${esc(f.path)}" title="Copy clickable Markdown diff pill for this file">🔗 Link</button>
-                <button type="button" class="row-btn" data-action="copy-path" data-path="${esc(f.path)}" title="Copy relative path">Copy</button>
-                <button type="button" class="row-btn" data-action="open-file" data-path="${esc(fullFilePath)}" title="Open in native File Preview">Open</button>
+                <button type="button" class="row-btn icon-only comment-btn" data-action="comment-file" data-file="${esc(f.path)}" title="Add a review comment on this file diff to Chat" aria-label="Add review comment on this file">${iconSvg('comment', 12)}</button>
+                <button type="button" class="row-btn icon-only" data-action="copy-diff-link" data-file="${esc(f.path)}" title="Copy clickable Markdown diff pill for this file" aria-label="Copy clickable Markdown diff pill">${iconSvg('link', 12)}</button>
+                <button type="button" class="row-btn icon-only" data-action="copy-path" data-path="${esc(f.path)}" title="Copy relative path" aria-label="Copy relative path">${iconSvg('copy', 12)}</button>
+                <button type="button" class="row-btn icon-only" data-action="open-file" data-path="${esc(fullFilePath)}" title="Open in native File Preview" aria-label="Open in native File Preview">${iconSvg('open-file', 12)}</button>
               </div>
             </div>
             ${bodyHtml}
@@ -4001,6 +4002,7 @@
   }
 
   async function init() {
+    window.SCIcons?.hydrateIcons(document);
     state.conversationId = resolveConversationId();
     consumeUrlDeepLinkParams();
     lastRefreshAt = Date.now();
