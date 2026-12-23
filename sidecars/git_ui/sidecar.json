@@ -11,7 +11,8 @@
       {
         "path": "/",
         "entrypoint": "SIDECAR_UI_ENTRYPOINT_AUX_PANE",
-        "title": "Source Control"
+        "title": "Source Control",
+        "hide_floating_composer": true
       },
       {
         "path": "/fullscreen",

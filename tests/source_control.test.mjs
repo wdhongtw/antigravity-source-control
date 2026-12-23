@@ -867,4 +867,15 @@ test('plugin manifests, rule frontmatter, skill frontmatter, and MCP eager tools
     'utf-8'
   );
   assert.match(skillText, /^---\nname:\s*source-control\ndescription:/);
+
+  const sidecarJson = JSON.parse(
+    readFileSync(join(repoRoot, 'sidecars', 'git_ui', 'sidecar.json'), 'utf-8')
+  );
+  const views = sidecarJson.ui_config?.views || [];
+  const auxView = views.find((v) => v.path === '/');
+  const fullView = views.find((v) => v.path === '/fullscreen');
+  assert.equal(auxView?.entrypoint, 'SIDECAR_UI_ENTRYPOINT_AUX_PANE');
+  assert.equal(auxView?.hide_floating_composer, true);
+  assert.equal(fullView?.entrypoint, 'SIDECAR_UI_ENTRYPOINT_FULL_PANE');
+  assert.notEqual(fullView?.hide_floating_composer, true);
 });
